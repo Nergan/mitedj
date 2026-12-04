@@ -131,7 +131,8 @@ body.queue-paused #order { opacity: 0.55; }
   position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
   display: grid; place-items: center; background: rgba(28, 22, 18, 0.9); color: #ffb4a6; opacity: 0.5;
 }
-.trash:hover { background: var(--danger); color: #fff; transform: scale(1.08); opacity: 1; }
+.trash:hover { background: var(--danger); color: #000; transform: scale(1.08); opacity: 1; }
+.trash:hover .bin-slot { fill: var(--danger); }
 .time {
   position: absolute; right: 4px; bottom: 4px; padding: 1px 4px; border-radius: 4px;
   background: rgba(0, 0, 0, 0.78); color: #fff; font-size: 11px; line-height: 1.3;

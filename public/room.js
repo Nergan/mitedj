@@ -1,7 +1,7 @@
 (function () {
   var VIDEO = /^[a-zA-Z0-9_-]{11}$/;
-  var TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h5v2H3V5h5zm-2 6h14l-1.2 12H8.2z"/><path fill="#1c1612" d="M10 11h1.6v7H10zm4.4 0H16v7h-1.6z"/></svg>';
-  var REPEAT = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 0 1 13.6-5.7M20 4v6h-6M20 12a8 8 0 0 1-13.6 5.7M4 20v-6h6"/></svg>';
+  var TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h5v2H3V5h5zm-2 6h14l-1.2 12H8.2z"/><path class="bin-slot" fill="#1c1612" d="M10 11h1.6v7H10zm4.4 0H16v7h-1.6z"/></svg>';
+  var REPEAT = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
   var orderMessages = {
     duplicate: 'That video is already in the queue.',
     frozen: 'The queue is paused.',
