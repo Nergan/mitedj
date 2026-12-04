@@ -21,7 +21,7 @@
   var openBtn = document.getElementById('open');
   var copyState = document.getElementById('copy-state');
   var slugInput = document.getElementById('create-slug');
-  var divider = document.getElementById('or');
+  var pair = document.getElementById('pair');
   var slug = '';
   var timer = 0;
 
@@ -31,6 +31,7 @@
       if (!input) return;
       var show = input.type === 'password';
       input.type = show ? 'text' : 'password';
+      button.classList.toggle('open', show);
       button.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
     });
   });
@@ -87,7 +88,7 @@
       shown.value = password;
       createForm.hidden = true;
       enterForm.hidden = true;
-      if (divider) divider.hidden = true;
+      if (pair) pair.hidden = true;
       created.hidden = false;
       return copying.then(function (copied) {
         copyState.textContent = copied ? 'Copied. The room opens in a few seconds.' : 'Automatic copy was blocked. Use Copy, then open the room.';

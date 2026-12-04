@@ -14,16 +14,4 @@ A room deletes itself six months after the owner last opened it. The database ke
 
 A video already in the queue is rejected, whatever link shape was pasted. Ordering it again after it has left is allowed and marked `repeat`. Playlist links count only for the one video they point at.
 
-The player uses the normal YouTube embed, so an age check can appear on the video itself. Pause orders freezes new orders and leaves the current queue playable. Only the owner can remove a video or delete the room.
-
-## Run
-
-Set `MONGO_URI` and `SESSION_SECRET`, then `npm start`. The process listens on `PORT` or 10000. Tests do not need a database: `npm test`.
-
-## Deploy
-
-The Render project `mitedj` serves `https://mitedj.onrender.com`. `MONGO_URI` and `SESSION_SECRET` live in the Render environment, not in git.
-
-A push to `main` does not reach Render by itself. This repository has no Render GitHub webhook, and auto-deploy on the service is off, so a later GitHub connection cannot start a second build. `.github/workflows/sync-to-render.yml` deploys that commit through the Render API. The key is the GitHub secret `RENDER_API_KEY`.
-
-GitHub Actions also mirrors the public repository to GitLab `naragan/mitedj`, Codeberg `nargan/mitedj`, and Tangled `nargan.tngl.sh/mitedj`. `TANGLED_SSH_KEY` has to be the private key.
+The player uses the normal YouTube embed, so an age check can appear on the video itself. Pause orders freezes new orders and leaves the current queue playable. Only the owner can remove a video, clear the queue, or delete the room.

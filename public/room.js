@@ -24,8 +24,11 @@
   var paused = document.getElementById('paused');
   var ownerBar = document.getElementById('owner');
   var freezeBtn = document.getElementById('freeze');
+  var clearBtn = document.getElementById('clear-queue');
   var deleteBtn = document.getElementById('delete-room');
-  var toggle = document.getElementById('toggle');
+  var hideBtn = document.getElementById('hide');
+  var showBtn = document.getElementById('show');
+  var probeHost = document.getElementById('duration-probe');
   var resizer = document.getElementById('resizer');
   var items = [];
   var rendered = '';
@@ -39,6 +42,11 @@
   var apiFailed = false;
   var apiRequested = false;
   var playedAt = 0;
+  var played = false;
+  var generation = 0;
+  var durations = {};
+  var skipped = {};
+  var probeBusy = '';
   var stopped = false;
   var draggingId = '';
   var suppressClick = false;
@@ -55,23 +63,21 @@
     storageSet('mitedj:note:' + slug, noteInput.value);
   });
 
-  function applyToggle() {
-    var hidden = document.documentElement.classList.contains('noside');
-    toggle.setAttribute('aria-label', hidden ? 'Show the queue' : 'Hide the queue');
-    toggle.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+  function setSidebar(hidden) {
+    document.documentElement.classList.toggle('noside', hidden);
+    storageSet('mitedj:sidebar:' + slug, hidden ? '0' : '1');
+    hideBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+    showBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
   }
-  toggle.addEventListener('click', function () {
-    document.documentElement.classList.toggle('noside');
-    storageSet('mitedj:sidebar:' + slug, document.documentElement.classList.contains('noside') ? '0' : '1');
-    applyToggle();
-  });
+  hideBtn.addEventListener('click', function () { setSidebar(true); });
+  showBtn.addEventListener('click', function () { setSidebar(false); });
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'h' && event.key !== 'H') return;
     var tag = event.target && event.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    toggle.click();
+    setSidebar(!document.documentElement.classList.contains('noside'));
   });
-  applyToggle();
+  setSidebar(document.documentElement.classList.contains('noside'));
 
   resizer.addEventListener('pointerdown', function (event) {
     event.preventDefault();
@@ -114,31 +120,134 @@
     for (var i = 0; i < rows.length; i += 1) rows[i].classList.toggle('on', rows[i].dataset.id === currentId);
   }
 
-  function plain(id) {
-    apiFailed = true;
-    mounting = false;
-    ready = false;
-    player = null;
+  function formatClock(seconds) {
+    seconds = Math.round(Number(seconds));
+    if (!seconds || seconds < 1 || seconds > 86400) return '';
+    var h = Math.floor(seconds / 3600);
+    var m = Math.floor((seconds % 3600) / 60);
+    var s = seconds % 60;
+    var ss = (s < 10 ? '0' : '') + s;
+    if (h) return h + ':' + (m < 10 ? '0' : '') + m + ':' + ss;
+    return m + ':' + ss;
+  }
+
+  function rememberDuration(id, seconds) {
+    var label = formatClock(seconds);
+    if (!id || !label || durations[id] === label) return;
+    durations[id] = label;
+    var rows = list.children;
+    for (var i = 0; i < rows.length; i += 1) {
+      if (rows[i].dataset.id !== id) continue;
+      for (var j = 0; j < items.length; j += 1) {
+        if (items[j].videoId === id) fill(rows[i], items[j]);
+      }
+    }
+  }
+
+  function readMainDuration() {
+    var id = currentId;
+    var tries = 0;
+    function tick() {
+      if (!id || currentId !== id || durations[id]) return;
+      var seconds = 0;
+      try { if (player && player.getDuration) seconds = player.getDuration(); } catch (err) {}
+      if (seconds > 1 && seconds < 86400) {
+        rememberDuration(id, seconds);
+        return;
+      }
+      tries += 1;
+      if (tries < 8) setTimeout(tick, 500);
+    }
+    tick();
+  }
+
+  function scheduleProbe() {
+    if (probeBusy || !probeHost || !window.YT || !YT.Player) return;
+    var id = '';
+    for (var i = 0; i < items.length; i += 1) {
+      var videoId = items[i].videoId;
+      if (videoId === currentId || durations[videoId] || skipped[videoId]) continue;
+      id = videoId;
+      break;
+    }
+    if (!id) return;
+    probeBusy = id;
+    probeHost.replaceChildren();
+    var holder = document.createElement('div');
+    probeHost.appendChild(holder);
+    var settled = false;
+    var timer = setTimeout(function () { finish(0); }, 5000);
+    function finish(seconds) {
+      if (settled || probeBusy !== id) return;
+      settled = true;
+      clearTimeout(timer);
+      if (seconds > 1 && seconds < 86400) rememberDuration(id, seconds);
+      else skipped[id] = true;
+      probeBusy = '';
+      probeHost.replaceChildren();
+      scheduleProbe();
+    }
+    new YT.Player(holder, {
+      host: 'https://www.youtube.com',
+      videoId: id,
+      width: '200',
+      height: '200',
+      playerVars: { autoplay: 0, controls: 0, mute: 1, playsinline: 1, rel: 0, origin: location.origin },
+      events: {
+        onReady: function (event) {
+          try { event.target.mute(); } catch (err) {}
+          var seconds = 0;
+          try { seconds = event.target.getDuration(); } catch (err) {}
+          if (seconds > 1) finish(seconds);
+        },
+        onStateChange: function (event) {
+          var seconds = 0;
+          try { seconds = event.target.getDuration(); } catch (err) {}
+          if (seconds > 1) finish(seconds);
+        },
+        onError: function () { finish(0); },
+      },
+    });
+  }
+
+  function embed(id) {
     var iframe = document.createElement('iframe');
-    iframe.src = 'https://www.youtube.com/embed/' + id + '?rel=0&controls=1&fs=1';
+    var src = 'https://www.youtube.com/embed/' + id + '?rel=0&controls=1&fs=1';
+    if (played) src += '&autoplay=1';
+    iframe.src = src;
     iframe.title = 'YouTube';
     iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
     iframe.allowFullscreen = true;
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
-    stage.replaceChildren(iframe);
+    return iframe;
   }
 
-  function onReady() {
-    ready = true;
+  function dropPlayer() {
+    generation += 1;
+    player = null;
+    ready = false;
     mounting = false;
-    playedAt = Date.now();
-    var playing = '';
-    try { playing = player.getVideoData().video_id || ''; } catch (err) {}
-    if (currentId && playing && playing !== currentId && typeof player.loadVideoById === 'function') player.loadVideoById(currentId);
   }
 
-  function onState(event) {
-    if (event.data === 1) playedAt = Date.now();
+  function plain(id) {
+    apiFailed = true;
+    dropPlayer();
+    stage.replaceChildren(embed(id));
+  }
+
+  function usePlain(id) {
+    if (currentId !== id) return;
+    dropPlayer();
+    stage.replaceChildren(embed(id));
+  }
+
+  function onState(event, token) {
+    if (token !== generation) return;
+    if (event.data === 1) {
+      played = true;
+      playedAt = Date.now();
+      readMainDuration();
+    }
     if (event.data !== 0 || Date.now() - playedAt < 1500) return;
     var index = items.findIndex(function (item) { return item.videoId === currentId; });
     var next = items[index + 1];
@@ -146,22 +255,50 @@
   }
 
   function mount() {
-    if (mounting) return;
+    if (mounting || !currentId) return;
     mounting = true;
     ready = false;
+    var token = generation;
+    var id = currentId;
     stage.replaceChildren();
     var holder = document.createElement('div');
-    holder.id = 'yt';
     stage.appendChild(holder);
     var start = function () {
-      if (!window.YT || !YT.Player || !currentId) return;
-      player = new YT.Player('yt', {
+      if (token !== generation || !window.YT || !YT.Player || currentId !== id || !holder.isConnected) return;
+      player = new YT.Player(holder, {
         host: 'https://www.youtube.com',
-        videoId: currentId,
+        videoId: id,
         width: '100%',
         height: '100%',
-        playerVars: { rel: 0, modestbranding: 1, playsinline: 1, controls: 1, fs: 1, origin: location.origin },
-        events: { onReady: onReady, onStateChange: onState },
+        playerVars: {
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1,
+          controls: 1,
+          fs: 1,
+          autoplay: played ? 1 : 0,
+          origin: location.origin,
+        },
+        events: {
+          onReady: function (event) {
+            if (token !== generation) return;
+            ready = true;
+            mounting = false;
+            playedAt = Date.now();
+            player = event.target;
+            if (played) {
+              try { event.target.playVideo(); } catch (err) {}
+            }
+            readMainDuration();
+            scheduleProbe();
+          },
+          onStateChange: function (event) { onState(event, token); },
+          onError: function (event) {
+            if (token !== generation) return;
+            var code = event && event.data;
+            if (code === 2 || code === 5 || code === 100 || code === 101 || code === 150) usePlain(id);
+          },
+        },
       });
     };
     if (window.YT && YT.Player) {
@@ -174,9 +311,8 @@
       var script = document.createElement('script');
       script.src = 'https://www.youtube.com/iframe_api';
       script.onerror = function () {
-        mounting = false;
-        apiFailed = true;
-        if (currentId) plain(currentId);
+        if (token !== generation) return;
+        plain(id);
       };
       document.head.appendChild(script);
     }
@@ -185,9 +321,7 @@
   function show(id) {
     if (!id) {
       currentId = '';
-      mounting = false;
-      ready = false;
-      player = null;
+      dropPlayer();
       var empty = document.createElement('p');
       empty.className = 'empty';
       empty.textContent = 'Nothing queued';
@@ -201,14 +335,16 @@
     }
     currentId = id;
     markCurrent();
+    if (probeBusy === id) {
+      probeBusy = '';
+      if (probeHost) probeHost.replaceChildren();
+    }
+    dropPlayer();
     if (apiFailed) {
-      plain(id);
+      stage.replaceChildren(embed(id));
       return;
     }
-    if (player && ready && typeof player.loadVideoById === 'function') {
-      player.loadVideoById(id);
-      return;
-    }
+    // A new player per video. loadVideoById leaves YouTube's unavailable screen up after a deletion.
     mount();
   }
 
@@ -272,6 +408,18 @@
     } else if (!owner && trash) {
       trash.remove();
     }
+    var time = row.querySelector('.time');
+    var label = durations[item.videoId] || '';
+    if (label) {
+      if (!time) {
+        time = document.createElement('span');
+        time.className = 'time';
+        row.querySelector('.thumb-wrap').appendChild(time);
+      }
+      time.textContent = label;
+    } else if (time) {
+      time.remove();
+    }
   }
 
   function buildRow(item) {
@@ -280,6 +428,7 @@
     row.dataset.id = item.videoId;
     row.addEventListener('click', function () {
       if (suppressClick) { suppressClick = false; return; }
+      played = true;
       show(item.videoId);
     });
     row.addEventListener('dragstart', function (event) {
@@ -441,6 +590,7 @@
         items = (data.items || []).filter(function (item) { return item && VIDEO.test(item.videoId || ''); });
         renderList();
         syncPlayback();
+        scheduleProbe();
       });
     });
   }
@@ -481,6 +631,20 @@
       return poll();
     }).catch(function () {
       freezeBtn.checked = frozen;
+      errorEl.textContent = orderMessages.down;
+    });
+  });
+
+  clearBtn.addEventListener('click', function () {
+    if (!window.confirm('Clear the whole queue? This cannot be undone.')) return;
+    errorEl.textContent = '';
+    post('/api/rooms/' + encodeURIComponent(slug) + '/clear', {}).then(function (result) {
+      if (!result.ok) {
+        errorEl.textContent = orderMessages[result.data.error] || 'Could not clear the queue.';
+        return;
+      }
+      return poll();
+    }).catch(function () {
       errorEl.textContent = orderMessages.down;
     });
   });

@@ -52,7 +52,9 @@ function esc(value) {
   }[ch]));
 }
 
-const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+const EYE_OPEN = '<svg class="eye-open" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+const EYE_SHUT = '<svg class="eye-shut" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 4l16 16"/></svg>';
+const EYE = EYE_OPEN + EYE_SHUT;
 
 function homeHtml() {
   const suggested = crypto.randomUUID();
@@ -69,6 +71,7 @@ function homeHtml() {
 <main class="home">
 <h1>MiteDJ</h1>
 <p class="lead">Viewers order YouTube videos. The room owner plays the queue.</p>
+<div class="pair" id="pair">
 <form id="create" class="card" method="post" action="/">
 <h2>Create a room</h2>
 <label for="create-slug">Room name</label>
@@ -82,7 +85,6 @@ function homeHtml() {
 <button type="submit">Create</button>
 <p id="create-error" class="err"></p>
 </form>
-<p class="or" id="or">or</p>
 <form id="enter" class="card" method="post" action="/">
 <h2>Enter a room</h2>
 <label for="enter-slug">Room name</label>
@@ -95,6 +97,7 @@ function homeHtml() {
 <button type="submit">Enter</button>
 <p id="enter-error" class="err"></p>
 </form>
+</div>
 <div id="created" class="card" hidden>
 <p class="warn">Password shown once. It is blurred and copied. It is not stored. The room opens in a few seconds.</p>
 <input id="shown" type="password" readonly autocomplete="off" spellcheck="false" aria-label="Room password">
@@ -150,6 +153,11 @@ function roomHtml(slug) {
 <body class="room-page" data-slug="${safe}">
 <div class="room">
 <aside>
+<div class="side-head">
+<button type="button" id="hide" class="icon-btn" aria-label="Hide the queue" aria-expanded="true">
+<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
+</button>
+</div>
 <div id="list"></div>
 <p id="paused" hidden>The queue is paused. New videos are not accepted.</p>
 <form id="order" method="post" action="/">
@@ -160,18 +168,19 @@ function roomHtml(slug) {
 </form>
 <div id="owner" hidden>
 <label class="switch"><input type="checkbox" id="freeze"> Pause the queue</label>
+<button type="button" id="clear-queue">Clear</button>
 <button type="button" id="delete-room">Delete room</button>
 </div>
 <div class="resizer" id="resizer" title="Drag to resize"></div>
 </aside>
 <main>
-<button type="button" id="toggle" aria-label="Hide the queue">
-<svg class="burger" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
-<svg class="arrow" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg>
+<button type="button" id="show" class="icon-btn" aria-label="Show the queue" aria-expanded="false">
+<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg>
 </button>
 <div id="stage"><p class="empty">Loading queue</p></div>
 </main>
 </div>
+<div id="duration-probe" aria-hidden="true"></div>
 <noscript>JavaScript is required.</noscript>
 <script src="/room.js"></script>
 </body>
@@ -415,6 +424,12 @@ async function roomAction(state, req, res, ip, raw, action) {
   if (action === 'order') return orderVideo(state, req, res, ip, name.slug);
   if (!state.allow(`mutate:${ip}`, 60, 60 * 1000)) return json(res, 429, { error: 'rate' });
   if (!sessionSlugs(state, req).includes(name.slug)) return json(res, 401, { error: 'owner' });
+  if (action === 'clear') {
+    await readJson(req);
+    const ok = await state.db.clearQueue(name.slug);
+    if (!ok) return json(res, 404, { error: 'missing' });
+    return json(res, 200, { ok: true });
+  }
   if (action === 'delete') {
     await readJson(req);
     const ok = await state.db.deleteRoom(name.slug);
@@ -472,7 +487,7 @@ async function handle(state, req, res) {
     if (queueDelete) return deleteItem(state, req, res, ip, segment(queueDelete[1]), segment(queueDelete[2]));
     const queueMove = pathname.match(/^\/api\/rooms\/([^/]+)\/queue\/([^/]+)\/move$/);
     if (queueMove) return moveItem(state, req, res, ip, segment(queueMove[1]), segment(queueMove[2]));
-    const action = pathname.match(/^\/api\/rooms\/([^/]+)\/(delete|freeze|order)$/);
+    const action = pathname.match(/^\/api\/rooms\/([^/]+)\/(delete|freeze|order|clear)$/);
     if (action) return roomAction(state, req, res, ip, segment(action[1]), action[2]);
     return json(res, 404, { error: 'missing' });
   }
