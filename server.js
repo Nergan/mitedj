@@ -4,7 +4,7 @@ const http = require('http');
 const path = require('path');
 
 const { createLimiter } = require('./lib/limit');
-const { videoMeta } = require('./lib/oembed');
+const { videoMeta, videoLength } = require('./lib/oembed');
 const { normalizeSlug } = require('./lib/slug');
 const { issue, read } = require('./lib/session');
 const { connect } = require('./lib/store');
@@ -368,6 +368,7 @@ function toClient(room, owner) {
       note: item.note || '',
       repeat: !!item.repeat,
       watched: !!item.watched,
+      seconds: Number(item.seconds) > 0 ? Math.round(Number(item.seconds)) : 0,
     })),
   };
 }
@@ -496,7 +497,27 @@ async function stateJson(state, req, res, raw) {
   if (!room) return json(res, 404, { error: 'missing' });
   const owner = sessionSlugs(state, req).includes(name.slug);
   if (owner) await state.db.touch(name.slug, room.ownerSeenAt);
+  await ensureSeconds(state.db, room);
   return json(res, 200, toClient(room, owner));
+}
+
+async function ensureSeconds(db, room) {
+  const missing = (room.queue || []).filter((item) => VIDEO.test(item.videoId || '') && !(Number(item.seconds) > 0));
+  if (!missing.length) return;
+  const queue = missing.slice();
+  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+    while (queue.length) {
+      const item = queue.shift();
+      const seconds = await videoLength(item.videoId);
+      if (!(seconds > 0)) continue;
+      item.seconds = seconds;
+      try { await db.setSeconds(room.slug, item.videoId, seconds); } catch { /* the row may already be gone */ }
+    }
+  });
+  await Promise.race([
+    Promise.all(workers),
+    new Promise((resolve) => setTimeout(resolve, 1200)),
+  ]);
 }
 
 async function roomPage(state, req, res, raw) {

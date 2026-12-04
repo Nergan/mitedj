@@ -1,7 +1,9 @@
 (function () {
   var VIDEO = /^[a-zA-Z0-9_-]{11}$/;
   var TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h5v2H3V5h5zm-2 6h14l-1.2 12H8.2z"/><path class="bin-slot" fill="#1c1612" d="M10 11h1.6v7H10zm4.4 0H16v7h-1.6z"/></svg>';
-  var REPEAT = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  var EYE = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  var EYE_FILL = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="#1c1612"/></svg>';
+  var EYE_OFF = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 5l16 14"/></svg>';
   var OPEN = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8.636 3.5a.5.5 0 0 0-.5-.5H1.5A1.5 1.5 0 0 0 0 4.5v10A1.5 1.5 0 0 0 1.5 16h10a1.5 1.5 0 0 0 1.5-1.5V7.864a.5.5 0 0 0-1 0V14.5a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5h6.636a.5.5 0 0 0 .5-.5z"/><path fill="currentColor" fill-rule="evenodd" d="M16 .5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0 0 1h3.793L6.146 9.146a.5.5 0 1 0 .708.708L15 1.707V5.5a.5.5 0 0 0 1 0z"/></svg>';
   var orderMessages = {
     duplicate: 'That video is already in the queue.',
@@ -44,14 +46,22 @@
   var apiRequested = false;
   var playedAt = 0;
   var durations = {};
+  var lengths = {};
   var stopped = false;
   var draggingId = '';
   var dragPoint = null;
   var ghost = null;
   var suppressClick = false;
-  var heardPlay = false;
   var started = false;
   var pendingWatch = {};
+  var playingNow = false;
+  var watchId = '';
+  var watchSeconds = 0;
+  var watchFrom = 0;
+  var watchTimer = 0;
+  var watchRetryAt = 0;
+  var watchPaused = false;
+  var playedThisCue = false;
 
   function storageGet(key) {
     try { return localStorage.getItem(key) || ''; } catch (err) { return ''; }
@@ -271,9 +281,11 @@
   }
 
   function rememberDuration(id, seconds) {
+    if (seconds > 0.4 && seconds < 86400) lengths[id] = seconds;
     var label = formatClock(seconds);
     if (!id || !label || durations[id] === label) return;
     durations[id] = label;
+    storageSet('mitedj:len:' + id, String(Math.round(Number(seconds))));
     var rows = list.children;
     for (var i = 0; i < rows.length; i += 1) {
       if (rows[i].dataset.id !== id) continue;
@@ -295,7 +307,7 @@
         return;
       }
       tries += 1;
-      if (tries < 8) setTimeout(tick, 500);
+      if (tries < 20) setTimeout(tick, 500);
     }
     tick();
   }
@@ -324,20 +336,160 @@
     if (currentId && playing && playing !== currentId && typeof player.cueVideoById === 'function') player.cueVideoById(currentId);
   }
 
+  var probe = null;
+  var probing = '';
+  var probeTries = 0;
+  var probeTimer = 0;
+  var probeSkip = {};
+  var probeQueue = [];
+
+  function queueDurations() {
+    if (apiFailed) return;
+    items.forEach(function (item) {
+      var id = item.videoId;
+      if (!id || durations[id] || probeSkip[id] || id === probing || id === currentId) return;
+      if (probeQueue.indexOf(id) === -1) probeQueue.push(id);
+    });
+    startProbe();
+  }
+
+  function startProbe() {
+    if (probing || !probeQueue.length || !window.YT || !YT.Player) return;
+    probing = probeQueue.shift();
+    probeTries = 0;
+    if (!probe) {
+      var holder = document.createElement('div');
+      holder.id = 'yt-length';
+      holder.setAttribute('aria-hidden', 'true');
+      holder.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:112px;opacity:0;pointer-events:none;z-index:0';
+      document.body.appendChild(holder);
+      probe = new YT.Player('yt-length', {
+        host: 'https://www.youtube.com',
+        videoId: probing,
+        width: 200,
+        height: 112,
+        playerVars: { autoplay: 0, controls: 0, rel: 0, modestbranding: 1, playsinline: 1 },
+        events: { onReady: readProbe, onStateChange: readProbe, onError: missProbe },
+      });
+      return;
+    }
+    try { probe.cueVideoById(probing); } catch (err) { missProbe(); return; }
+    setTimeout(readProbe, 400);
+  }
+
+  function readProbe() {
+    if (probeTimer) { clearTimeout(probeTimer); probeTimer = 0; }
+    if (!probing || !probe || typeof probe.getDuration !== 'function') return;
+    var seconds = 0;
+    try { seconds = Number(probe.getDuration()) || 0; } catch (err) {}
+    if (seconds > 0.4 && seconds < 86400) {
+      var id = probing;
+      probing = '';
+      rememberDuration(id, seconds);
+      startProbe();
+      return;
+    }
+    probeTries += 1;
+    if (probeTries > 8) { missProbe(); return; }
+    probeTimer = setTimeout(readProbe, 400);
+  }
+
+  function missProbe() {
+    if (probeTimer) { clearTimeout(probeTimer); probeTimer = 0; }
+    if (probing) probeSkip[probing] = true;
+    probing = '';
+    startProbe();
+  }
+
+  function knownLength() {
+    var seconds = lengths[currentId] || 0;
+    if (!(seconds > 0.4)) {
+      try { if (player && player.getDuration) seconds = Number(player.getDuration()) || 0; } catch (err) {}
+      if (seconds > 0.4 && seconds < 86400 && currentId) lengths[currentId] = seconds;
+    }
+    return seconds;
+  }
+
+  function watchNeed() {
+    var seconds = knownLength();
+    if (seconds > 0.4 && seconds < 10) return seconds;
+    return 10;
+  }
+
+  function watchedEnough(atEnd) {
+    var need = watchNeed();
+    if (atEnd) return watchSeconds >= need - Math.min(0.35, need * 0.15);
+    return watchSeconds >= need;
+  }
+
+  function settleWatch() {
+    if (!watchFrom) return;
+    var dt = (performance.now() - watchFrom) / 1000;
+    watchFrom = performance.now();
+    if (dt > 0 && dt < 2) watchSeconds += dt;
+  }
+
+  function ensureWatchLoop() {
+    if (watchTimer) return;
+    watchTimer = setInterval(function () {
+      if (!playingNow || !currentId) return;
+      var current = items.find(function (item) { return item.videoId === currentId; });
+      if (current && current.watched) return;
+      settleWatch();
+      if (watchedEnough(false)) {
+        if (Date.now() >= watchRetryAt) markWatched(currentId);
+        refreshEyes();
+        return;
+      }
+      refreshEyes();
+    }, 100);
+  }
+
+  function dropWatch() {
+    playingNow = false;
+    watchPaused = false;
+    watchFrom = 0;
+    watchSeconds = 0;
+    watchId = '';
+    playedThisCue = false;
+  }
+
   function onState(event) {
+    if (event.data === 5) readMainDuration();
     if (event.data === 1) {
-      heardPlay = true;
-      playedAt = Date.now();
+      if (watchId !== currentId) {
+        watchId = currentId;
+        watchSeconds = 0;
+      }
+      playingNow = true;
+      watchPaused = false;
+      playedThisCue = true;
+      watchFrom = performance.now();
       readMainDuration();
+      ensureWatchLoop();
+      refreshEyes();
+      return;
     }
-    if (event.data !== 0 || Date.now() - playedAt < 1500) return;
-    var index = items.findIndex(function (item) { return item.videoId === currentId; });
-    var next = items[index + 1];
-    if (next) show(next.videoId);
-    else if (heardPlay) {
-      heardPlay = false;
-      markWatched(currentId);
+    if (playingNow) settleWatch();
+    playingNow = false;
+    watchFrom = 0;
+    if (event.data === 2) watchPaused = true;
+    if (event.data === 0) {
+      var early = !playedThisCue && Date.now() - playedAt < 1500;
+      if (!early) {
+        var done = watchedEnough(true);
+        var id = currentId;
+        var index = items.findIndex(function (item) { return item.videoId === id; });
+        watchSeconds = 0;
+        watchId = '';
+        if (done) markWatched(id);
+        else refreshEyes();
+        var next = items[index + 1];
+        if (next) show(next.videoId);
+        return;
+      }
     }
+    refreshEyes();
   }
 
   function mount() {
@@ -363,7 +515,10 @@
       start();
       return;
     }
-    window.onYouTubeIframeAPIReady = start;
+    window.onYouTubeIframeAPIReady = function () {
+      start();
+      queueDurations();
+    };
     if (!apiRequested) {
       apiRequested = true;
       var script = document.createElement('script');
@@ -380,7 +535,7 @@
   function show(id) {
     if (!id) {
       currentId = '';
-      heardPlay = false;
+      dropWatch();
       mounting = false;
       ready = false;
       player = null;
@@ -389,27 +544,25 @@
       empty.textContent = 'Nothing queued';
       stage.replaceChildren(empty);
       markCurrent();
+      refreshEyes();
       return;
     }
     if (id === currentId && (mounting || ready || stage.querySelector('iframe'))) {
       markCurrent();
       return;
     }
-    if (currentId && id !== currentId && heardPlay) {
-      var leaving = currentId;
-      heardPlay = false;
-      markWatched(leaving);
-    }
-    heardPlay = false;
+    dropWatch();
     playedAt = Date.now();
     currentId = id;
     markCurrent();
+    refreshEyes();
     if (apiFailed) {
       plain(id);
       return;
     }
     if (player && ready && typeof player.cueVideoById === 'function') {
       player.cueVideoById(id);
+      readMainDuration();
       return;
     }
     mount();
@@ -446,41 +599,71 @@
     });
   }
 
+  function eyeMode(item) {
+    if (item.watched) return 'watched';
+    var active = item.videoId === currentId && watchId === item.videoId && !watchPaused;
+    if (active && (playingNow || watchSeconds > 0)) return 'filling';
+    return 'off';
+  }
+
+  function eyeLabel(mode) {
+    if (mode === 'watched') return owner ? 'Watched. Click to clear.' : 'Watched.';
+    if (mode === 'filling') return 'Watching';
+    return owner ? 'Not watched. Click to mark.' : 'Not watched.';
+  }
+
+  function syncEye(row, item) {
+    var mark = row.querySelector('.repeat');
+    var want = owner ? 'BUTTON' : 'SPAN';
+    if (!mark || mark.tagName !== want) {
+      if (mark) mark.remove();
+      mark = document.createElement(owner ? 'button' : 'span');
+      mark.className = 'repeat';
+      if (owner) {
+        mark.type = 'button';
+        mark.addEventListener('click', function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          var id = row.dataset.id;
+          if (mark.classList.contains('watched')) clearRepeat(id);
+          else if (mark.classList.contains('off')) markWatched(id);
+        });
+      }
+      row.appendChild(mark);
+    }
+    var mode = eyeMode(item);
+    if (mark.dataset.state !== mode) {
+      mark.dataset.state = mode;
+      mark.classList.remove('off', 'filling', 'watched');
+      mark.classList.add(mode);
+      mark.innerHTML = '<span class="eye-base">' + (mode === 'off' ? EYE_OFF : EYE) + '</span><span class="eye-ink">' + EYE_FILL + '</span>';
+    }
+    if (mode === 'filling') {
+      var need = watchNeed();
+      mark.style.setProperty('--watch', String(need ? Math.max(0, Math.min(1, watchSeconds / need)) : 0));
+    }
+    var label = eyeLabel(mode);
+    mark.setAttribute('data-tip', label);
+    mark.setAttribute('aria-label', label);
+  }
+
+  function refreshEyes() {
+    var rows = list.children;
+    for (var i = 0; i < rows.length; i += 1) {
+      var id = rows[i].dataset.id;
+      if (!id || rows[i].classList.contains('leave')) continue;
+      for (var j = 0; j < items.length; j += 1) {
+        if (items[j].videoId === id) syncEye(rows[i], items[j]);
+      }
+    }
+  }
+
   function fill(row, item) {
     row.classList.toggle('on', item.videoId === currentId);
     var title = row.querySelector('.title');
     row.dataset.title = item.title || item.videoId;
     title.textContent = item.title || item.videoId;
-    var titleRow = row.querySelector('.title-row');
-    var mark = titleRow.querySelector('.repeat');
-    if (item.repeat || item.watched) {
-      var want = owner ? 'BUTTON' : 'SPAN';
-      if (mark && mark.tagName !== want) {
-        mark.remove();
-        mark = null;
-      }
-      if (!mark) {
-        mark = document.createElement(owner ? 'button' : 'span');
-        mark.className = 'repeat';
-        mark.innerHTML = REPEAT;
-        if (owner) {
-          mark.type = 'button';
-          mark.addEventListener('click', function (event) {
-            event.preventDefault();
-            event.stopPropagation();
-            clearRepeat(item.videoId);
-          });
-        }
-        titleRow.appendChild(mark);
-      }
-      var label = item.watched
-        ? (owner ? 'Watched. Click to clear.' : 'Watched.')
-        : (owner ? 'Ordered before. Click to clear.' : 'Ordered before.');
-      mark.setAttribute('data-tip', label);
-      mark.setAttribute('aria-label', label);
-    } else if (mark) {
-      mark.remove();
-    }
+    syncEye(row, item);
     var sub = row.querySelector('.sub');
     if (!item.author && !item.note) {
       if (sub) sub.remove();
@@ -611,7 +794,20 @@
       markCurrent();
       return;
     }
+    var ids = [];
+    Array.prototype.forEach.call(list.children, function (row) {
+      if (row.classList.contains('item') && row.dataset.id) ids.push(row.dataset.id);
+    });
+    var same = ids.length === items.length && items.every(function (item, index) { return item.videoId === ids[index]; });
     rendered = key;
+    if (same) {
+      items.forEach(function (item) {
+        var row = list.querySelector('.item[data-id="' + item.videoId + '"]');
+        if (row) fill(row, item);
+      });
+      markCurrent();
+      return;
+    }
     var before = positions();
     var scroll = list.scrollTop;
     var existing = {};
@@ -649,7 +845,7 @@
   function videoAfterLastWatched() {
     var last = -1;
     for (var i = 0; i < items.length; i += 1) {
-      if (items[i].watched || items[i].repeat) last = i;
+      if (items[i].watched) last = i;
     }
     if (last < 0) return '';
     return (items[last + 1] || items[last]).videoId;
@@ -678,19 +874,21 @@
     if (!found || found.watched) return;
     found.watched = true;
     pendingWatch[id] = true;
-    rendered = '';
-    renderList();
+    refreshEyes();
     post('/api/rooms/' + encodeURIComponent(slug) + '/queue/' + encodeURIComponent(id) + '/watch', {}).then(function (result) {
-      if (result.ok) return;
+      if (result.ok) {
+        watchRetryAt = 0;
+        return;
+      }
+      watchRetryAt = Date.now() + 3000;
       delete pendingWatch[id];
       found.watched = false;
-      rendered = '';
-      renderList();
+      refreshEyes();
     }).catch(function () {
+      watchRetryAt = Date.now() + 3000;
       delete pendingWatch[id];
       found.watched = false;
-      rendered = '';
-      renderList();
+      refreshEyes();
     });
   }
 
@@ -701,8 +899,12 @@
       found.watched = false;
     }
     delete pendingWatch[id];
-    rendered = '';
-    renderList();
+    if (id === currentId) {
+      watchSeconds = 0;
+      watchId = currentId;
+      watchFrom = playingNow ? performance.now() : 0;
+    }
+    refreshEyes();
     post('/api/rooms/' + encodeURIComponent(slug) + '/queue/' + encodeURIComponent(id) + '/forget', {}).then(function (result) {
       if (!result.ok) {
         errorEl.textContent = orderMessages[result.data.error] || 'Could not clear that mark.';
@@ -766,10 +968,16 @@
         items = (data.items || []).filter(function (item) { return item && VIDEO.test(item.videoId || ''); }).map(function (item) {
           if (item.watched) delete pendingWatch[item.videoId];
           else if (pendingWatch[item.videoId]) item.watched = true;
+          if (item.seconds) rememberDuration(item.videoId, item.seconds);
+          else {
+            var saved = Number(storageGet('mitedj:len:' + item.videoId));
+            if (saved > 0) rememberDuration(item.videoId, saved);
+          }
           return item;
         });
         renderList();
         syncPlayback();
+        queueDurations();
       });
     });
   }
@@ -849,6 +1057,152 @@
     mounting = false;
     if (currentId) plain(currentId);
   }, 8000);
+
+  stage.addEventListener('pointerup', function () {
+    setTimeout(function () {
+      var active = document.activeElement;
+      if (active && active.tagName === 'IFRAME') active.blur();
+    }, 0);
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    var el = event.target;
+    var tag = el && el.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (el && el.isContentEditable) return;
+    if ((tag === 'BUTTON' || tag === 'A') && (event.key === ' ' || event.key === 'Enter')) return;
+    if (playerKey(event)) event.preventDefault();
+  });
+
+  function playerAlive() {
+    return !!(player && ready && !apiFailed);
+  }
+
+  function playerCall(method, args) {
+    if (!playerAlive() || typeof player[method] !== 'function') return undefined;
+    try { return player[method].apply(player, args || []); } catch (err) { return undefined; }
+  }
+
+  function seekTo(seconds) {
+    var dur = Number(playerCall('getDuration')) || 0;
+    var next = Math.max(0, seconds);
+    if (dur > 0) next = Math.min(dur, next);
+    playerCall('seekTo', [next, true]);
+  }
+
+  function seekBy(delta) {
+    seekTo((Number(playerCall('getCurrentTime')) || 0) + delta);
+  }
+
+  function togglePlay() {
+    var state = playerCall('getPlayerState');
+    if (state === 1 || state === 3) playerCall('pauseVideo');
+    else playerCall('playVideo');
+  }
+
+  function stepVolume(delta) {
+    var next = Math.max(0, Math.min(100, (Number(playerCall('getVolume')) || 0) + delta));
+    playerCall('setVolume', [next]);
+    if (next > 0 && playerCall('isMuted')) playerCall('unMute');
+  }
+
+  function toggleMute() {
+    if (playerCall('isMuted')) playerCall('unMute');
+    else playerCall('mute');
+  }
+
+  function stepRate(dir) {
+    var rates = playerCall('getAvailablePlaybackRates');
+    if (!rates || !rates.length) rates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+    var current = Number(playerCall('getPlaybackRate'));
+    if (!current) current = 1;
+    var index = 0;
+    for (var i = 0; i < rates.length; i += 1) if (Math.abs(rates[i] - current) < 0.01) index = i;
+    playerCall('setPlaybackRate', [rates[Math.max(0, Math.min(rates.length - 1, index + dir))]]);
+  }
+
+  function toggleFull() {
+    if (document.fullscreenElement) {
+      if (document.exitFullscreen) document.exitFullscreen();
+      return;
+    }
+    if (stage.requestFullscreen) stage.requestFullscreen();
+  }
+
+  function showOffset(delta) {
+    var index = items.findIndex(function (item) { return item.videoId === currentId; });
+    var next = items[index + delta];
+    if (next) show(next.videoId);
+  }
+
+  function toggleCaptions() {
+    if (!playerAlive()) return;
+    try {
+      if (player.loadModule) player.loadModule('captions');
+      var tracks = player.getOption('captions', 'tracklist') || [];
+      var current = player.getOption('captions', 'track') || {};
+      if (current.languageCode) player.setOption('captions', 'track', {});
+      else if (tracks.length) player.setOption('captions', 'track', tracks[0]);
+    } catch (err) {}
+  }
+
+  var captionSize = 0;
+  function stepCaption(delta) {
+    if (!playerAlive()) return;
+    captionSize = Math.max(-1, Math.min(3, captionSize + delta));
+    try {
+      if (player.loadModule) player.loadModule('captions');
+      player.setOption('captions', 'fontSize', captionSize);
+    } catch (err) {}
+  }
+
+  function playerKey(event) {
+    var key = event.key;
+    var code = event.code || '';
+    if (code === 'MediaPlayPause') { if (playerAlive()) togglePlay(); return true; }
+    if (code === 'MediaStop') { playerCall('pauseVideo'); return playerAlive(); }
+    if (code === 'MediaTrackNext') { showOffset(1); return true; }
+    if (code === 'MediaTrackPrevious') { showOffset(-1); return true; }
+    if (key === 'f' || key === 'F') { toggleFull(); return true; }
+    if (!playerAlive()) return false;
+    if (event.shiftKey && (key === 'N' || key === 'n')) { if (!event.repeat) showOffset(1); return true; }
+    if (event.shiftKey && (key === 'P' || key === 'p')) { if (!event.repeat) showOffset(-1); return true; }
+    if (event.shiftKey && (key === '>' || code === 'Period')) { if (!event.repeat) stepRate(1); return true; }
+    if (event.shiftKey && (key === '<' || code === 'Comma')) { if (!event.repeat) stepRate(-1); return true; }
+    if (key === '+' || code === 'NumpadAdd') { if (!event.repeat) stepCaption(1); return true; }
+    if (key === '-' || code === 'NumpadSubtract') { if (!event.repeat) stepCaption(-1); return true; }
+    if (event.shiftKey) return false;
+    if (key === 'k' || key === 'K' || key === ' ' || code === 'Space') { if (!event.repeat) togglePlay(); return true; }
+    if (key === 'j' || key === 'J') { seekBy(-10); return true; }
+    if (key === 'l' || key === 'L') { seekBy(10); return true; }
+    if (key === 'ArrowLeft') { seekBy(-5); return true; }
+    if (key === 'ArrowRight') { seekBy(5); return true; }
+    if (key === 'ArrowUp') { stepVolume(5); return true; }
+    if (key === 'ArrowDown') { stepVolume(-5); return true; }
+    if (key === 'm' || key === 'M') { if (!event.repeat) toggleMute(); return true; }
+    if (key === 'c' || key === 'C') { if (!event.repeat) toggleCaptions(); return true; }
+    if (key === 'Home') { seekTo(0); return true; }
+    if (key === 'End') {
+      var dur = Number(playerCall('getDuration')) || 0;
+      seekTo(dur > 1 ? dur - 1 : dur);
+      return true;
+    }
+    if (key === ',' || code === 'Comma') {
+      if (playerCall('getPlayerState') === 2) seekBy(-1 / 30);
+      return true;
+    }
+    if (key === '.' || code === 'Period') {
+      if (playerCall('getPlayerState') === 2) seekBy(1 / 30);
+      return true;
+    }
+    if (key >= '0' && key <= '9' && key.length === 1) {
+      var length = Number(playerCall('getDuration')) || 0;
+      seekTo(length * (Number(key) / 10));
+      return true;
+    }
+    return false;
+  }
 
   if (slug) loop();
 })();
