@@ -67,7 +67,7 @@
     var name = slugInput.value.trim() || slugInput.getAttribute('placeholder') || '';
     var password = document.getElementById('create-password').value;
     var copying = copyText(password);
-    var button = createForm.querySelector('button');
+    var button = createForm.querySelector('button[type="submit"]');
     button.disabled = true;
     fetch('/api/rooms', {
       method: 'POST',
@@ -119,7 +119,7 @@
   enterForm.addEventListener('submit', function (event) {
     event.preventDefault();
     say('enter-error', '');
-    var button = enterForm.querySelector('button');
+    var button = enterForm.querySelector('button[type="submit"]');
     button.disabled = true;
     fetch('/api/enter', {
       method: 'POST',

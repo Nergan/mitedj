@@ -56,7 +56,7 @@ form input, #shown, form button, #owner button, .button { width: 100%; }
 .row, #owner { display: flex; flex-direction: column; gap: 8px; }
 .row button { width: 100%; }
 .button { display: block; text-align: center; text-decoration: none; }
-#created[hidden], #owner[hidden], #paused[hidden], #or[hidden] { display: none; }
+[hidden] { display: none !important; }
 #delete-room { color: #ffd0c6; background: #3a221c; }
 #delete-room:hover { background: var(--danger); color: #1c1612; }
 
