@@ -1,0 +1,15 @@
+{
+  "name": "mitedj",
+  "private": true,
+  "description": "Shared YouTube queue for a stream.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "mongodb": "^6.16.0"
+  }
+}

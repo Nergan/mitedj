@@ -1,0 +1,477 @@
+const crypto = require('crypto');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+
+const { createLimiter } = require('./lib/limit');
+const { videoMeta } = require('./lib/oembed');
+const { normalizeSlug } = require('./lib/slug');
+const { issue, read } = require('./lib/session');
+const { connect } = require('./lib/store');
+const { youtubeId } = require('./lib/youtube');
+
+const VIDEO = /^[a-zA-Z0-9_-]{11}$/;
+const HOUR = 60 * 60 * 1000;
+
+const SECURITY = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': [
+    "default-src 'self'",
+    "img-src 'self' https://i.ytimg.com",
+    "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://accounts.google.com",
+    "script-src 'self' https://www.youtube.com https://s.ytimg.com",
+    "style-src 'self'",
+    "connect-src 'self'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; '),
+};
+
+function loadFile(name, type) {
+  return { type, body: fs.readFileSync(path.join(__dirname, 'public', name)) };
+}
+
+const files = {
+  '/app.css': loadFile('app.css', 'text/css; charset=utf-8'),
+  '/home.js': loadFile('home.js', 'text/javascript; charset=utf-8'),
+  '/room.js': loadFile('room.js', 'text/javascript; charset=utf-8'),
+  '/boot.js': loadFile('boot.js', 'text/javascript; charset=utf-8'),
+};
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[ch]));
+}
+
+function homeHtml() {
+  const suggested = crypto.randomUUID();
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiteDJ</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="home-page">
+<main class="home">
+<h1>MiteDJ</h1>
+<p class="lead">Viewers order YouTube videos. The room owner plays the queue.</p>
+<form id="create" method="post" action="/">
+<h2>Create a room</h2>
+<label for="create-slug">Room name</label>
+<input id="create-slug" name="username" autocomplete="username" maxlength="63" spellcheck="false" required value="${suggested}">
+<label for="create-password">Password</label>
+<input id="create-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="200" required>
+<p class="warn">Choose a password and keep it. It cannot be recovered. It is not saved on the server, and this page cannot read the browser password manager. Do not put the password in the stream title, chat, or a public note. Anyone who has it can delete the room and its queue. It is shown once, then only the owner session remains in this browser.</p>
+<button type="submit">Create</button>
+<p id="create-error" class="err"></p>
+</form>
+<form id="enter" method="post" action="/">
+<h2>Enter a room</h2>
+<label for="enter-slug">Room name</label>
+<input id="enter-slug" name="username" autocomplete="username" maxlength="63" spellcheck="false" required>
+<label for="enter-password">Password</label>
+<input id="enter-password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
+<button type="submit">Enter</button>
+<p id="enter-error" class="err"></p>
+</form>
+<div id="created" hidden>
+<p class="warn">Password shown once. It is blurred and copied. It is not stored. The room opens in a few seconds.</p>
+<input id="shown" type="password" readonly autocomplete="off" spellcheck="false" aria-label="Room password">
+<div class="row">
+<button type="button" id="reveal">Show</button>
+<button type="button" id="copy">Copy</button>
+<button type="button" id="open">Open room</button>
+</div>
+<p id="copy-state"></p>
+</div>
+</main>
+<noscript>JavaScript is required.</noscript>
+<script src="/home.js"></script>
+</body>
+</html>`;
+}
+
+function roomHtml(slug) {
+  const safe = esc(slug);
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiteDJ / ${safe}</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/boot.js"></script>
+</head>
+<body class="room-page" data-slug="${safe}">
+<div class="room">
+<aside>
+<div id="room-name"></div>
+<div id="list"></div>
+<p id="paused" hidden>Orders are paused.</p>
+<form id="order" method="post" action="/">
+<input name="url" placeholder="YouTube link" spellcheck="false" autocomplete="off" required>
+<input name="note" maxlength="80" placeholder="Name or message, saved in this browser" autocomplete="off">
+<button type="submit">Order</button>
+<p id="order-error" class="err"></p>
+</form>
+<div id="owner" hidden>
+<button type="button" id="freeze">Pause orders</button>
+<button type="button" id="delete-room">Delete room</button>
+</div>
+</aside>
+<main>
+<button type="button" id="toggle">Hide</button>
+<div id="stage"><p class="empty">Loading queue</p></div>
+</main>
+</div>
+<noscript>JavaScript is required.</noscript>
+<script src="/room.js"></script>
+</body>
+</html>`;
+}
+
+function write(res, status, body, type, extra) {
+  const data = Buffer.from(body);
+  res.writeHead(status, {
+    ...SECURITY,
+    'Content-Type': type,
+    'Content-Length': data.length,
+    'Cache-Control': 'no-store',
+    ...extra,
+  });
+  res.end(data);
+}
+
+function text(res, status, body) {
+  write(res, status, body, 'text/plain; charset=utf-8');
+}
+
+function html(res, status, body) {
+  write(res, status, body, 'text/html; charset=utf-8');
+}
+
+function json(res, status, body, setCookie) {
+  write(res, status, JSON.stringify(body), 'application/json; charset=utf-8', setCookie ? { 'Set-Cookie': setCookie } : null);
+}
+
+function file(res, item) {
+  res.writeHead(200, {
+    ...SECURITY,
+    'Content-Type': item.type,
+    'Content-Length': item.body.length,
+    'Cache-Control': 'no-store',
+  });
+  res.end(item.body);
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let failed = false;
+    const fail = (status, error) => {
+      if (failed) return;
+      failed = true;
+      const err = new Error(error);
+      err.status = status;
+      err.error = error;
+      reject(err);
+    };
+    req.on('data', (chunk) => {
+      if (failed) return;
+      size += chunk.length;
+      if (size > 8192) {
+        fail(413, 'large');
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (failed) return;
+      if (size === 0) return resolve({});
+      try {
+        const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!value || typeof value !== 'object' || Array.isArray(value)) fail(400, 'json');
+        else resolve(value);
+      } catch {
+        fail(400, 'json');
+      }
+    });
+    req.on('error', () => fail(400, 'json'));
+  });
+}
+
+function pathnameOf(req) {
+  try {
+    let pathname = new URL(req.url, 'http://127.0.0.1').pathname;
+    if (pathname.length > 1 && pathname.endsWith('/')) pathname = pathname.slice(0, -1);
+    return pathname;
+  } catch {
+    return '';
+  }
+}
+
+function segment(value) {
+  try {
+    const text = decodeURIComponent(value);
+    return text.includes('/') ? '' : text;
+  } catch {
+    return '';
+  }
+}
+
+function sameOrigin(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site === 'same-origin') return true;
+  const origin = req.headers.origin;
+  if (!origin) return site === 'none';
+  let host;
+  try { host = new URL(origin).host; } catch { return false; }
+  const expected = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  return host === expected;
+}
+
+function clientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    const parts = forwarded.split(',');
+    return parts[parts.length - 1].trim() || 'unknown';
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
+
+function readCookie(req) {
+  const raw = req.headers.cookie;
+  if (!raw) return '';
+  for (const part of raw.split(';')) {
+    const text = part.trim();
+    if (!text.startsWith('mitedj=')) continue;
+    let value = text.slice('mitedj='.length);
+    if (value.includes('%')) {
+      try { value = decodeURIComponent(value); } catch { return ''; }
+    }
+    return value;
+  }
+  return '';
+}
+
+function sessionSlugs(state, req) {
+  return read(state.secret, readCookie(req));
+}
+
+function cookieHeader(state, req, slugs) {
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const parts = [
+    `mitedj=${issue(state.secret, slugs)}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    'Max-Age=15552000',
+  ];
+  if (proto === 'https') parts.push('Secure');
+  return parts.join('; ');
+}
+
+function grant(slugs, slug) {
+  return slugs.filter((item) => item !== slug).concat(slug).slice(-40);
+}
+
+function cleanNote(value) {
+  return String(value || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80);
+}
+
+function toClient(room, owner) {
+  return {
+    frozen: !!room.frozen,
+    owner: !!owner,
+    items: (room.queue || []).filter((item) => VIDEO.test(item.videoId || '')).map((item) => ({
+      videoId: item.videoId,
+      title: item.title || item.videoId,
+      author: item.author || '',
+      note: item.note || '',
+      repeat: !!item.repeat,
+    })),
+  };
+}
+
+async function createRoom(state, req, res, ip) {
+  if (!state.allow(`create:${ip}`, 8, HOUR)) return json(res, 429, { error: 'rate' });
+  if (!state.db) return json(res, 503, { error: 'down' });
+  const body = await readJson(req);
+  const name = normalizeSlug(body.slug);
+  if (name.error) return json(res, 400, { error: name.error });
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (password.length < 8 || password.length > 200) return json(res, 400, { error: 'password' });
+  const created = await state.db.createRoom(name.slug, password);
+  if (!created.ok) return json(res, 409, { error: created.error || 'taken' });
+  return json(res, 200, { slug: name.slug }, cookieHeader(state, req, grant(sessionSlugs(state, req), name.slug)));
+}
+
+async function enterRoom(state, req, res, ip) {
+  if (!state.allow(`enter:${ip}`, 30, HOUR)) return json(res, 429, { error: 'rate' });
+  if (!state.db) return json(res, 503, { error: 'down' });
+  const body = await readJson(req);
+  const name = normalizeSlug(body.slug);
+  if (name.error) return json(res, 400, { error: name.error === 'reserved' ? 'missing' : 'invalid' });
+  if (!state.allow(`enter:${ip}:${name.slug}`, 20, HOUR)) return json(res, 429, { error: 'rate' });
+  const password = typeof body.password === 'string' ? body.password : '';
+  const result = await state.db.checkPassword(name.slug, password);
+  if (result === 'missing') return json(res, 404, { error: 'missing' });
+  if (result !== 'ok') return json(res, 403, { error: 'bad' });
+  await state.db.touch(name.slug, null);
+  return json(res, 200, { slug: name.slug }, cookieHeader(state, req, grant(sessionSlugs(state, req), name.slug)));
+}
+
+async function orderVideo(state, req, res, ip, slug) {
+  if (!state.allow(`order:${ip}`, 40, 10 * 60 * 1000)) return json(res, 429, { error: 'rate' });
+  const body = await readJson(req);
+  const videoId = youtubeId(body.url);
+  if (!videoId) return json(res, 400, { error: 'invalid' });
+  const result = await state.db.order(slug, videoId, cleanNote(body.note), () => videoMeta(videoId));
+  if (!result.error) return json(res, 200, { ok: true });
+  const status = result.error === 'missing' ? 404 : result.error === 'frozen' ? 423 : 409;
+  return json(res, status, { error: result.error });
+}
+
+async function deleteItem(state, req, res, ip, raw, videoId) {
+  if (!state.allow(`mutate:${ip}`, 60, 60 * 1000)) return json(res, 429, { error: 'rate' });
+  const name = normalizeSlug(raw);
+  if (name.error || !VIDEO.test(videoId)) return json(res, 404, { error: 'missing' });
+  if (!sessionSlugs(state, req).includes(name.slug)) return json(res, 401, { error: 'owner' });
+  if (!state.db) return json(res, 503, { error: 'down' });
+  await readJson(req);
+  const ok = await state.db.removeItem(name.slug, videoId);
+  if (!ok) return json(res, 404, { error: 'missing' });
+  return json(res, 200, { ok: true });
+}
+
+async function roomAction(state, req, res, ip, raw, action) {
+  const name = normalizeSlug(raw);
+  if (name.error) return json(res, 404, { error: 'missing' });
+  if (!state.db) return json(res, 503, { error: 'down' });
+  if (action === 'order') return orderVideo(state, req, res, ip, name.slug);
+  if (!state.allow(`mutate:${ip}`, 60, 60 * 1000)) return json(res, 429, { error: 'rate' });
+  if (!sessionSlugs(state, req).includes(name.slug)) return json(res, 401, { error: 'owner' });
+  if (action === 'delete') {
+    await readJson(req);
+    const ok = await state.db.deleteRoom(name.slug);
+    if (!ok) return json(res, 404, { error: 'missing' });
+    const slugs = sessionSlugs(state, req).filter((item) => item !== name.slug);
+    return json(res, 200, { ok: true }, cookieHeader(state, req, slugs));
+  }
+  const body = await readJson(req);
+  const ok = await state.db.setFrozen(name.slug, !!body.frozen);
+  if (!ok) return json(res, 404, { error: 'missing' });
+  return json(res, 200, { ok: true, frozen: !!body.frozen });
+}
+
+async function stateJson(state, req, res, raw) {
+  const name = normalizeSlug(raw);
+  if (name.error) return json(res, 404, { error: 'missing' });
+  if (!state.db) return json(res, 503, { error: 'down' });
+  const room = await state.db.getRoom(name.slug);
+  if (!room) return json(res, 404, { error: 'missing' });
+  const owner = sessionSlugs(state, req).includes(name.slug);
+  if (owner) await state.db.touch(name.slug, room.ownerSeenAt);
+  return json(res, 200, toClient(room, owner));
+}
+
+async function roomPage(state, req, res, raw) {
+  const name = normalizeSlug(raw);
+  if (name.error) return text(res, 404, 'No such room');
+  if (raw !== name.slug) {
+    res.writeHead(302, { ...SECURITY, Location: `/${name.slug}`, 'Cache-Control': 'no-store' });
+    res.end();
+    return;
+  }
+  if (!state.db) return text(res, 503, 'The room store is down');
+  const room = await state.db.getRoom(name.slug);
+  if (!room) return text(res, 404, 'No such room');
+  if (sessionSlugs(state, req).includes(name.slug)) await state.db.touch(name.slug, room.ownerSeenAt);
+  return html(res, 200, roomHtml(name.slug));
+}
+
+async function handle(state, req, res) {
+  const pathname = pathnameOf(req);
+  if (!pathname) return text(res, 400, 'Bad path');
+  if (req.method === 'GET' && pathname === '/healthz') return text(res, 200, 'ok');
+  if (req.method === 'GET' && pathname === '/robots.txt') return text(res, 200, 'User-agent: *\nAllow: /\n');
+  if (req.method === 'GET' && pathname === '/favicon.ico') {
+    res.writeHead(204, { ...SECURITY, 'Cache-Control': 'no-store' });
+    res.end();
+    return;
+  }
+  if (req.method === 'GET' && files[pathname]) return file(res, files[pathname]);
+  if (req.method === 'GET' && pathname === '/') return html(res, 200, homeHtml());
+
+  if (req.method === 'POST') {
+    if (!sameOrigin(req)) return json(res, 403, { error: 'origin' });
+    const ip = clientIp(req);
+    if (pathname === '/api/rooms') return createRoom(state, req, res, ip);
+    if (pathname === '/api/enter') return enterRoom(state, req, res, ip);
+    const queueDelete = pathname.match(/^\/api\/rooms\/([^/]+)\/queue\/([^/]+)\/delete$/);
+    if (queueDelete) return deleteItem(state, req, res, ip, segment(queueDelete[1]), segment(queueDelete[2]));
+    const action = pathname.match(/^\/api\/rooms\/([^/]+)\/(delete|freeze|order)$/);
+    if (action) return roomAction(state, req, res, ip, segment(action[1]), action[2]);
+    return json(res, 404, { error: 'missing' });
+  }
+
+  if (req.method === 'GET') {
+    const stateMatch = pathname.match(/^\/([^/]+)\/state\.json$/);
+    if (stateMatch) return stateJson(state, req, res, segment(stateMatch[1]));
+    const roomMatch = pathname.match(/^\/([^/]+)$/);
+    if (roomMatch) return roomPage(state, req, res, segment(roomMatch[1]));
+  }
+
+  return text(res, 404, 'Not found');
+}
+
+async function connectLoop(state, uri) {
+  for (;;) {
+    try {
+      state.db = await connect(uri);
+      return;
+    } catch (err) {
+      state.db = null;
+      console.error('database unavailable', err && err.name ? err.name : 'Error');
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+    }
+  }
+}
+
+function start() {
+  const uri = (process.env.MONGO_URI || '').trim();
+  const secret = (process.env.SESSION_SECRET || '').trim();
+  if (!uri || secret.length < 16) {
+    console.error('MONGO_URI and SESSION_SECRET are required');
+    process.exit(1);
+  }
+  const state = { db: null, secret, allow: createLimiter() };
+  const server = http.createServer((req, res) => {
+    handle(state, req, res).catch((err) => {
+      console.error('request failed', err && err.name ? err.name : 'Error');
+      if (!res.headersSent && !res.writableEnded) json(res, err.status || 500, { error: err.error || 'down' });
+    });
+  });
+  server.requestTimeout = 20000;
+  server.keepAliveTimeout = 10000;
+  server.on('clientError', (_err, socket) => {
+    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+  });
+  const port = Number(process.env.PORT) || 10000;
+  server.listen(port, '0.0.0.0', () => console.log(`listening ${port}`));
+  connectLoop(state, uri);
+}
+
+if (require.main === module) start();

@@ -1,0 +1,19 @@
+# Live service: Render project mitedj, web service mitedj.
+# A push to GitHub main deploys that service. A second deploy workflow would build twice.
+services:
+  - type: web
+    name: mitedj
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: MONGO_URI
+        sync: false
