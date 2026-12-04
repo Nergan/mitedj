@@ -47,7 +47,11 @@
   var stopped = false;
   var draggingId = '';
   var dragPoint = null;
+  var ghost = null;
   var suppressClick = false;
+  var heardPlay = false;
+  var started = false;
+  var pendingWatch = {};
 
   function storageGet(key) {
     try { return localStorage.getItem(key) || ''; } catch (err) { return ''; }
@@ -78,12 +82,15 @@
   setSidebar(document.documentElement.classList.contains('noside'));
 
   resizer.addEventListener('pointerdown', function (event) {
+    if (event.button !== 0) return;
     event.preventDefault();
+    var left = resizer.parentElement.getBoundingClientRect().left;
     resizer.classList.add('drag');
     document.body.classList.add('resizing');
     resizer.setPointerCapture(event.pointerId);
     function width(clientX) {
-      return Math.round(Math.min(Math.max(clientX, 200), Math.min(560, window.innerWidth - 160)));
+      var max = Math.min(560, window.innerWidth - 160);
+      return Math.round(Math.min(Math.max(clientX - left, 200), max));
     }
     function move(ev) {
       document.documentElement.style.setProperty('--side', width(ev.clientX) + 'px');
@@ -94,14 +101,42 @@
       resizer.removeEventListener('pointermove', move);
       storageSet('mitedj:sidewidth', String(width(ev.clientX)));
     }
+    move(event);
     resizer.addEventListener('pointermove', move);
     resizer.addEventListener('pointerup', up, { once: true });
+    resizer.addEventListener('pointercancel', up, { once: true });
   });
 
   var tip = document.createElement('div');
   tip.id = 'tip';
   tip.hidden = true;
   document.body.appendChild(tip);
+
+  function dropGhost() {
+    if (!ghost) return;
+    ghost.remove();
+    ghost = null;
+  }
+
+  function liftGhost(row, event) {
+    dropGhost();
+    var rect = row.getBoundingClientRect();
+    ghost = row.cloneNode(true);
+    ghost.classList.remove('on', 'dragging', 'enter', 'leave');
+    ghost.classList.add('drag-ghost');
+    Array.prototype.forEach.call(ghost.querySelectorAll('button, a'), function (node) { node.remove(); });
+    ghost.style.width = rect.width + 'px';
+    ghost.dataset.dx = String(event.clientX - rect.left);
+    ghost.dataset.dy = String(event.clientY - rect.top);
+    document.body.appendChild(ghost);
+    moveGhost(event);
+  }
+
+  function moveGhost(event) {
+    if (!ghost) return;
+    ghost.style.left = (event.clientX - Number(ghost.dataset.dx)) + 'px';
+    ghost.style.top = (event.clientY - Number(ghost.dataset.dy)) + 'px';
+  }
 
   function clearSlot() {
     var slot = list.querySelector('.slot');
@@ -291,6 +326,7 @@
 
   function onState(event) {
     if (event.data === 1) {
+      heardPlay = true;
       playedAt = Date.now();
       readMainDuration();
     }
@@ -298,6 +334,10 @@
     var index = items.findIndex(function (item) { return item.videoId === currentId; });
     var next = items[index + 1];
     if (next) show(next.videoId);
+    else if (heardPlay) {
+      heardPlay = false;
+      markWatched(currentId);
+    }
   }
 
   function mount() {
@@ -340,6 +380,7 @@
   function show(id) {
     if (!id) {
       currentId = '';
+      heardPlay = false;
       mounting = false;
       ready = false;
       player = null;
@@ -354,6 +395,13 @@
       markCurrent();
       return;
     }
+    if (currentId && id !== currentId && heardPlay) {
+      var leaving = currentId;
+      heardPlay = false;
+      markWatched(leaving);
+    }
+    heardPlay = false;
+    playedAt = Date.now();
     currentId = id;
     markCurrent();
     if (apiFailed) {
@@ -405,7 +453,7 @@
     title.textContent = item.title || item.videoId;
     var titleRow = row.querySelector('.title-row');
     var mark = titleRow.querySelector('.repeat');
-    if (item.repeat) {
+    if (item.repeat || item.watched) {
       var want = owner ? 'BUTTON' : 'SPAN';
       if (mark && mark.tagName !== want) {
         mark.remove();
@@ -425,7 +473,9 @@
         }
         titleRow.appendChild(mark);
       }
-      var label = owner ? 'Ordered before. Click to clear.' : 'Ordered before.';
+      var label = item.watched
+        ? (owner ? 'Watched. Click to clear.' : 'Watched.')
+        : (owner ? 'Ordered before. Click to clear.' : 'Ordered before.');
       mark.setAttribute('data-tip', label);
       mark.setAttribute('aria-label', label);
     } else if (mark) {
@@ -497,15 +547,18 @@
         if (!moved) {
           moved = true;
           draggingId = item.videoId;
+          liftGhost(row, ev);
           row.classList.add('dragging');
         }
         placeFromPoint(ev.clientX, ev.clientY);
+        moveGhost(ev);
       }
       function end(ev) {
         if (ev.pointerId !== event.pointerId) return;
         row.removeEventListener('pointermove', move);
         row.removeEventListener('pointerup', end);
         row.removeEventListener('pointercancel', end);
+        dropGhost();
         if (!moved) return;
         var id = draggingId;
         var to = slotIndex(id);
@@ -593,9 +646,23 @@
     markCurrent();
   }
 
+  function videoAfterLastWatched() {
+    var last = -1;
+    for (var i = 0; i < items.length; i += 1) {
+      if (items[i].watched || items[i].repeat) last = i;
+    }
+    if (last < 0) return '';
+    return (items[last + 1] || items[last]).videoId;
+  }
+
   function syncPlayback() {
     if (!items.length) {
       show('');
+      return;
+    }
+    if (!started) {
+      started = true;
+      show(videoAfterLastWatched() || items[0].videoId);
       return;
     }
     if (currentId && items.some(function (item) { return item.videoId === currentId; })) {
@@ -605,9 +672,35 @@
     show(items[Math.min(currentIndex, items.length - 1)].videoId);
   }
 
+  function markWatched(id) {
+    if (!id || !owner || pendingWatch[id]) return;
+    var found = items.find(function (item) { return item.videoId === id; });
+    if (!found || found.watched) return;
+    found.watched = true;
+    pendingWatch[id] = true;
+    rendered = '';
+    renderList();
+    post('/api/rooms/' + encodeURIComponent(slug) + '/queue/' + encodeURIComponent(id) + '/watch', {}).then(function (result) {
+      if (result.ok) return;
+      delete pendingWatch[id];
+      found.watched = false;
+      rendered = '';
+      renderList();
+    }).catch(function () {
+      delete pendingWatch[id];
+      found.watched = false;
+      rendered = '';
+      renderList();
+    });
+  }
+
   function clearRepeat(id) {
     var found = items.find(function (item) { return item.videoId === id; });
-    if (found) found.repeat = false;
+    if (found) {
+      found.repeat = false;
+      found.watched = false;
+    }
+    delete pendingWatch[id];
     rendered = '';
     renderList();
     post('/api/rooms/' + encodeURIComponent(slug) + '/queue/' + encodeURIComponent(id) + '/forget', {}).then(function (result) {
@@ -670,7 +763,11 @@
         urlInput.disabled = frozen;
         noteInput.disabled = frozen;
         orderBtn.disabled = frozen;
-        items = (data.items || []).filter(function (item) { return item && VIDEO.test(item.videoId || ''); });
+        items = (data.items || []).filter(function (item) { return item && VIDEO.test(item.videoId || ''); }).map(function (item) {
+          if (item.watched) delete pendingWatch[item.videoId];
+          else if (pendingWatch[item.videoId]) item.watched = true;
+          return item;
+        });
         renderList();
         syncPlayback();
       });

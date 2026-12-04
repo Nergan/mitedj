@@ -80,6 +80,7 @@ aside {
   position: relative; border-right: 1px solid var(--line); background: var(--bg); overflow: hidden;
   transition: width .22s ease, border-color .22s ease;
 }
+body.resizing aside { transition: none; }
 html.noside aside { width: 0; border-right-width: 0; pointer-events: none; }
 .list-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .icon-btn { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: 12px; flex: none; }
@@ -111,14 +112,15 @@ body.queue-paused #order { opacity: 0.55; }
 }
 .item.on { border-color: var(--accent); background: #2a211b; }
 .item:hover { background: #2a211b; }
-.item.dragging { opacity: 0.45; pointer-events: none; }
+.item.dragging { opacity: 0.35; pointer-events: none; }
+.drag-ghost {
+  position: fixed; z-index: 40; margin: 0; pointer-events: none; opacity: 1;
+  background: var(--card); border-color: var(--accent);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+}
 .slot {
   flex: none; min-height: 68px; border-radius: 12px; border: 2px dashed var(--accent);
-  background: rgba(232, 160, 90, 0.12); position: relative;
-}
-.slot::before {
-  content: ""; position: absolute; left: 6px; top: 6px; width: 96px; height: 54px;
-  border-radius: 8px; border: 1px dashed var(--accent); background: rgba(232, 160, 90, 0.2);
+  background: rgba(232, 160, 90, 0.12);
 }
 .item.enter { animation: mite-in .2s ease; }
 .item.leave { animation: mite-out .18s ease forwards; pointer-events: none; }
