@@ -81,8 +81,8 @@
       enterForm.hidden = true;
       created.hidden = false;
       return copying.then(function (copied) {
-        copyState.textContent = copied ? 'Copied.' : 'Copy it before the room opens.';
-        timer = setTimeout(openRoom, 8000);
+        copyState.textContent = copied ? 'Copied. The room opens in a few seconds.' : 'Automatic copy was blocked. Use Copy, then open the room.';
+        if (copied) timer = setTimeout(openRoom, 8000);
       });
     }).catch(function () {
       say('create-error', 'down');
