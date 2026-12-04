@@ -2,6 +2,7 @@
   var VIDEO = /^[a-zA-Z0-9_-]{11}$/;
   var TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h5v2H3V5h5zm-2 6h14l-1.2 12H8.2z"/><path class="bin-slot" fill="#1c1612" d="M10 11h1.6v7H10zm4.4 0H16v7h-1.6z"/></svg>';
   var REPEAT = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  var OPEN = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8.636 3.5a.5.5 0 0 0-.5-.5H1.5A1.5 1.5 0 0 0 0 4.5v10A1.5 1.5 0 0 0 1.5 16h10a1.5 1.5 0 0 0 1.5-1.5V7.864a.5.5 0 0 0-1 0V14.5a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5h6.636a.5.5 0 0 0 .5-.5z"/><path fill="currentColor" fill-rule="evenodd" d="M16 .5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0 0 1h3.793L6.146 9.146a.5.5 0 1 0 .708.708L15 1.707V5.5a.5.5 0 0 0 1 0z"/></svg>';
   var orderMessages = {
     duplicate: 'That video is already in the queue.',
     frozen: 'The queue is paused.',
@@ -169,7 +170,7 @@
 
   function tipText(target) {
     if (!target || !target.closest || draggingId) return '';
-    var control = target.closest('button, .resizer, .repeat');
+    var control = target.closest('button, .resizer, .repeat, .open-video');
     if (control) return control.getAttribute('data-tip') || '';
     var row = target.closest('.item');
     if (row && list.contains(row)) return row.dataset.title || '';
@@ -486,7 +487,7 @@
     });
     row.addEventListener('pointerdown', function (event) {
       if (!owner || event.button !== 0) return;
-      if (event.target.closest && event.target.closest('button, .repeat')) return;
+      if (event.target.closest && event.target.closest('button, .repeat, a')) return;
       var startY = event.clientY;
       var moved = false;
       row.setPointerCapture(event.pointerId);
@@ -528,6 +529,16 @@
     img.draggable = false;
     img.src = 'https://i.ytimg.com/vi/' + item.videoId + '/mqdefault.jpg';
     wrap.appendChild(img);
+    var open = document.createElement('a');
+    open.className = 'open-video';
+    open.href = 'https://www.youtube.com/watch?v=' + item.videoId;
+    open.target = '_blank';
+    open.rel = 'noopener noreferrer';
+    open.draggable = false;
+    open.setAttribute('data-tip', 'Open on YouTube');
+    open.setAttribute('aria-label', 'Open on YouTube');
+    open.innerHTML = OPEN;
+    open.addEventListener('click', function (event) { event.stopPropagation(); });
     var meta = document.createElement('div');
     meta.className = 'meta';
     var titleRow = document.createElement('div');
@@ -536,7 +547,7 @@
     title.className = 'title';
     titleRow.appendChild(title);
     meta.appendChild(titleRow);
-    row.append(wrap, meta);
+    row.append(wrap, meta, open);
     fill(row, item);
     return row;
   }

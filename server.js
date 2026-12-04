@@ -39,7 +39,7 @@ const files = {
   '/home.js': loadFile('home.js', 'text/javascript; charset=utf-8'),
   '/room.js': loadFile('room.js', 'text/javascript; charset=utf-8'),
   '/boot.js': loadFile('boot.js', 'text/javascript; charset=utf-8'),
-  '/favicon.svg': loadFile('favicon.svg', 'image/svg+xml'),
+  '/favicon.png': loadFile('favicon.png', 'image/png'),
 };
 
 function esc(value) {
@@ -62,7 +62,7 @@ function homeHtml() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiteDJ</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.png" type="image/png">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body class="home-page">
@@ -120,7 +120,7 @@ function noticeHtml(heading, message) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiteDJ</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.png" type="image/png">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body class="home-page">
@@ -144,7 +144,7 @@ function roomHtml(slug) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiteDJ</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.png" type="image/png">
 <link rel="stylesheet" href="/app.css">
 <script src="/boot.js"></script>
 </head>
@@ -506,7 +506,7 @@ async function handle(state, req, res) {
   if (!pathname) return text(res, 400, 'Bad path');
   if (req.method === 'GET' && pathname === '/healthz') return text(res, 200, 'ok');
   if (req.method === 'GET' && pathname === '/robots.txt') return text(res, 200, 'User-agent: *\nAllow: /\n');
-  if (req.method === 'GET' && pathname === '/favicon.ico') return file(res, files['/favicon.svg']);
+  if (req.method === 'GET' && pathname === '/favicon.ico') return file(res, files['/favicon.png']);
   if (req.method === 'GET' && files[pathname]) return file(res, files[pathname]);
   if (req.method === 'GET' && pathname === '/') return html(res, 200, homeHtml());
 
