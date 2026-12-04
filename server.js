@@ -52,6 +52,8 @@ function esc(value) {
   }[ch]));
 }
 
+const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+
 function homeHtml() {
   const suggested = crypto.randomUUID();
   return `<!doctype html>
@@ -67,26 +69,33 @@ function homeHtml() {
 <main class="home">
 <h1>MiteDJ</h1>
 <p class="lead">Viewers order YouTube videos. The room owner plays the queue.</p>
-<form id="create" method="post" action="/">
+<form id="create" class="card" method="post" action="/">
 <h2>Create a room</h2>
 <label for="create-slug">Room name</label>
-<input id="create-slug" name="username" autocomplete="username" maxlength="63" spellcheck="false" required value="${suggested}">
+<input id="create-slug" name="username" autocomplete="username" maxlength="63" spellcheck="false" placeholder="${suggested}">
 <label for="create-password">Password</label>
-<input id="create-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="200" required>
+<div class="secret">
+<input id="create-password" name="password" type="password" autocomplete="new-password" maxlength="200" required>
+<button type="button" class="peek" data-for="create-password" aria-label="Show password">${EYE}</button>
+</div>
 <p class="warn">Choose a password and keep it. It cannot be recovered. It is not saved on the server, and this page cannot read the browser password manager. Do not put the password in the stream title, chat, or a public note. Anyone who has it can delete the room and its queue. It is shown once, then only the owner session remains in this browser.</p>
 <button type="submit">Create</button>
 <p id="create-error" class="err"></p>
 </form>
-<form id="enter" method="post" action="/">
+<p class="or" id="or">or</p>
+<form id="enter" class="card" method="post" action="/">
 <h2>Enter a room</h2>
 <label for="enter-slug">Room name</label>
 <input id="enter-slug" name="username" autocomplete="username" maxlength="63" spellcheck="false" required>
 <label for="enter-password">Password</label>
+<div class="secret">
 <input id="enter-password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
+<button type="button" class="peek" data-for="enter-password" aria-label="Show password">${EYE}</button>
+</div>
 <button type="submit">Enter</button>
 <p id="enter-error" class="err"></p>
 </form>
-<div id="created" hidden>
+<div id="created" class="card" hidden>
 <p class="warn">Password shown once. It is blurred and copied. It is not stored. The room opens in a few seconds.</p>
 <input id="shown" type="password" readonly autocomplete="off" spellcheck="false" aria-label="Room password">
 <div class="row">
@@ -103,6 +112,29 @@ function homeHtml() {
 </html>`;
 }
 
+function noticeHtml(heading, message) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiteDJ</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="home-page">
+<main class="home">
+<h1>MiteDJ</h1>
+<section class="card">
+<h2>${esc(heading)}</h2>
+<p>${esc(message)}</p>
+<a class="button" href="/">Go to the home page</a>
+</section>
+</main>
+</body>
+</html>`;
+}
+
 function roomHtml(slug) {
   const safe = esc(slug);
   return `<!doctype html>
@@ -110,7 +142,7 @@ function roomHtml(slug) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MiteDJ / ${safe}</title>
+<title>MiteDJ</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 <script src="/boot.js"></script>
@@ -118,22 +150,25 @@ function roomHtml(slug) {
 <body class="room-page" data-slug="${safe}">
 <div class="room">
 <aside>
-<div id="room-name"></div>
 <div id="list"></div>
-<p id="paused" hidden>Orders are paused.</p>
+<p id="paused" hidden>The queue is paused. New videos are not accepted.</p>
 <form id="order" method="post" action="/">
 <input name="url" placeholder="YouTube link" spellcheck="false" autocomplete="off" required>
-<input name="note" maxlength="80" placeholder="Name or message, saved in this browser" autocomplete="off">
+<input name="note" maxlength="80" placeholder="Name or message" autocomplete="off">
 <button type="submit">Order</button>
 <p id="order-error" class="err"></p>
 </form>
 <div id="owner" hidden>
-<button type="button" id="freeze">Pause orders</button>
+<label class="switch"><input type="checkbox" id="freeze"> Pause the queue</label>
 <button type="button" id="delete-room">Delete room</button>
 </div>
+<div class="resizer" id="resizer" title="Drag to resize"></div>
 </aside>
 <main>
-<button type="button" id="toggle">Hide</button>
+<button type="button" id="toggle" aria-label="Hide the queue">
+<svg class="burger" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
+<svg class="arrow" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg>
+</button>
 <div id="stage"><p class="empty">Loading queue</p></div>
 </main>
 </div>
@@ -315,7 +350,8 @@ async function createRoom(state, req, res, ip) {
   const name = normalizeSlug(body.slug);
   if (name.error) return json(res, 400, { error: name.error });
   const password = typeof body.password === 'string' ? body.password : '';
-  if (password.length < 8 || password.length > 200) return json(res, 400, { error: 'password' });
+  if (password.length < 1) return json(res, 400, { error: 'password' });
+  if (password.length > 200) return json(res, 400, { error: 'long' });
   const created = await state.db.createRoom(name.slug, password);
   if (!created.ok) return json(res, 409, { error: created.error || 'taken' });
   return json(res, 200, { slug: name.slug }, cookieHeader(state, req, grant(sessionSlugs(state, req), name.slug)));
@@ -359,6 +395,19 @@ async function deleteItem(state, req, res, ip, raw, videoId) {
   return json(res, 200, { ok: true });
 }
 
+async function moveItem(state, req, res, ip, raw, videoId) {
+  if (!state.allow(`mutate:${ip}`, 60, 60 * 1000)) return json(res, 429, { error: 'rate' });
+  const name = normalizeSlug(raw);
+  if (name.error || !VIDEO.test(videoId)) return json(res, 404, { error: 'missing' });
+  if (!sessionSlugs(state, req).includes(name.slug)) return json(res, 401, { error: 'owner' });
+  if (!state.db) return json(res, 503, { error: 'down' });
+  const body = await readJson(req);
+  if (!Number.isInteger(body.index) || body.index < 0 || body.index > 100) return json(res, 400, { error: 'invalid' });
+  const ok = await state.db.moveItem(name.slug, videoId, body.index);
+  if (!ok) return json(res, 404, { error: 'missing' });
+  return json(res, 200, { ok: true });
+}
+
 async function roomAction(state, req, res, ip, raw, action) {
   const name = normalizeSlug(raw);
   if (name.error) return json(res, 404, { error: 'missing' });
@@ -392,15 +441,15 @@ async function stateJson(state, req, res, raw) {
 
 async function roomPage(state, req, res, raw) {
   const name = normalizeSlug(raw);
-  if (name.error) return text(res, 404, 'No such room');
+  if (name.error) return html(res, 404, noticeHtml('No such room', 'That room does not exist. It may have been deleted, or the name was typed wrong.'));
   if (raw !== name.slug) {
     res.writeHead(302, { ...SECURITY, Location: `/${name.slug}`, 'Cache-Control': 'no-store' });
     res.end();
     return;
   }
-  if (!state.db) return text(res, 503, 'The room store is down');
+  if (!state.db) return html(res, 503, noticeHtml('MiteDJ is down', 'The room store is down. Try again in a moment.'));
   const room = await state.db.getRoom(name.slug);
-  if (!room) return text(res, 404, 'No such room');
+  if (!room) return html(res, 404, noticeHtml('No such room', 'That room does not exist. It may have been deleted, or the name was typed wrong.'));
   if (sessionSlugs(state, req).includes(name.slug)) await state.db.touch(name.slug, room.ownerSeenAt);
   return html(res, 200, roomHtml(name.slug));
 }
@@ -421,6 +470,8 @@ async function handle(state, req, res) {
     if (pathname === '/api/enter') return enterRoom(state, req, res, ip);
     const queueDelete = pathname.match(/^\/api\/rooms\/([^/]+)\/queue\/([^/]+)\/delete$/);
     if (queueDelete) return deleteItem(state, req, res, ip, segment(queueDelete[1]), segment(queueDelete[2]));
+    const queueMove = pathname.match(/^\/api\/rooms\/([^/]+)\/queue\/([^/]+)\/move$/);
+    if (queueMove) return moveItem(state, req, res, ip, segment(queueMove[1]), segment(queueMove[2]));
     const action = pathname.match(/^\/api\/rooms\/([^/]+)\/(delete|freeze|order)$/);
     if (action) return roomAction(state, req, res, ip, segment(action[1]), action[2]);
     return json(res, 404, { error: 'missing' });

@@ -3,7 +3,8 @@
     taken: 'That name is taken.',
     invalid: 'Use 1–63 characters: lowercase letters, numbers, and hyphens.',
     reserved: 'That name is reserved.',
-    password: 'Password must be 8 to 200 characters.',
+    password: 'Type a password.',
+    long: 'That password is too long.',
     missing: 'No such room.',
     bad: 'Wrong password.',
     rate: 'Too many attempts. Wait and try again.',
@@ -20,12 +21,19 @@
   var openBtn = document.getElementById('open');
   var copyState = document.getElementById('copy-state');
   var slugInput = document.getElementById('create-slug');
+  var divider = document.getElementById('or');
   var slug = '';
   var timer = 0;
 
-  if (!slugInput.value) {
-    try { slugInput.value = crypto.randomUUID(); } catch (err) {}
-  }
+  Array.prototype.forEach.call(document.querySelectorAll('.peek'), function (button) {
+    button.addEventListener('click', function () {
+      var input = document.getElementById(button.getAttribute('data-for'));
+      if (!input) return;
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      button.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+  });
 
   function say(id, code) {
     document.getElementById(id).textContent = code ? (messages[code] || 'Something went wrong.') : '';
@@ -56,7 +64,7 @@
   createForm.addEventListener('submit', function (event) {
     event.preventDefault();
     say('create-error', '');
-    var name = slugInput.value;
+    var name = slugInput.value.trim() || slugInput.getAttribute('placeholder') || '';
     var password = document.getElementById('create-password').value;
     var copying = copyText(password);
     var button = createForm.querySelector('button');
@@ -79,6 +87,7 @@
       shown.value = password;
       createForm.hidden = true;
       enterForm.hidden = true;
+      if (divider) divider.hidden = true;
       created.hidden = false;
       return copying.then(function (copied) {
         copyState.textContent = copied ? 'Copied. The room opens in a few seconds.' : 'Automatic copy was blocked. Use Copy, then open the room.';

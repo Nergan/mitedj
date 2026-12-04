@@ -1,9 +1,9 @@
 (function () {
   var VIDEO = /^[a-zA-Z0-9_-]{11}$/;
-  var TRASH = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M6 1h4l1 2h4v2H1V3h4zm-2 4h12l-1 10H5z"/></svg>';
+  var TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h5v2H3V5h5zm-2 6h14l-1.2 12H8.2z"/><path fill="#1c1612" d="M10 11h1.6v7H10zm4.4 0H16v7h-1.6z"/></svg>';
   var orderMessages = {
     duplicate: 'That video is already in the queue.',
-    frozen: 'Orders are paused.',
+    frozen: 'The queue is paused.',
     full: 'The queue is full.',
     invalid: 'Paste a YouTube video link. A playlist link counts only when it points at one video.',
     rate: 'Too many orders. Wait a moment.',
@@ -26,6 +26,7 @@
   var freezeBtn = document.getElementById('freeze');
   var deleteBtn = document.getElementById('delete-room');
   var toggle = document.getElementById('toggle');
+  var resizer = document.getElementById('resizer');
   var items = [];
   var rendered = '';
   var currentId = '';
@@ -39,8 +40,8 @@
   var apiRequested = false;
   var playedAt = 0;
   var stopped = false;
-
-  document.getElementById('room-name').textContent = slug;
+  var draggingId = '';
+  var suppressClick = false;
 
   function storageGet(key) {
     try { return localStorage.getItem(key) || ''; } catch (err) { return ''; }
@@ -56,7 +57,7 @@
 
   function applyToggle() {
     var hidden = document.documentElement.classList.contains('noside');
-    toggle.textContent = hidden ? 'Show' : 'Hide';
+    toggle.setAttribute('aria-label', hidden ? 'Show the queue' : 'Hide the queue');
     toggle.setAttribute('aria-pressed', hidden ? 'true' : 'false');
   }
   toggle.addEventListener('click', function () {
@@ -71,6 +72,27 @@
     toggle.click();
   });
   applyToggle();
+
+  resizer.addEventListener('pointerdown', function (event) {
+    event.preventDefault();
+    resizer.classList.add('drag');
+    document.body.classList.add('resizing');
+    resizer.setPointerCapture(event.pointerId);
+    function width(clientX) {
+      return Math.round(Math.min(Math.max(clientX, 200), Math.min(560, window.innerWidth - 160)));
+    }
+    function move(ev) {
+      document.documentElement.style.setProperty('--side', width(ev.clientX) + 'px');
+    }
+    function up(ev) {
+      resizer.classList.remove('drag');
+      document.body.classList.remove('resizing');
+      resizer.removeEventListener('pointermove', move);
+      storageSet('mitedj:sidewidth', String(width(ev.clientX)));
+    }
+    resizer.addEventListener('pointermove', move);
+    resizer.addEventListener('pointerup', up, { once: true });
+  });
 
   function post(path, body) {
     return fetch(path, {
@@ -98,7 +120,7 @@
     ready = false;
     player = null;
     var iframe = document.createElement('iframe');
-    iframe.src = 'https://www.youtube.com/embed/' + id + '?rel=0';
+    iframe.src = 'https://www.youtube.com/embed/' + id + '?rel=0&controls=1&fs=1';
     iframe.title = 'YouTube';
     iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
     iframe.allowFullscreen = true;
@@ -138,7 +160,7 @@
         videoId: currentId,
         width: '100%',
         height: '100%',
-        playerVars: { rel: 0, modestbranding: 1, playsinline: 1, origin: location.origin },
+        playerVars: { rel: 0, modestbranding: 1, playsinline: 1, controls: 1, fs: 1, origin: location.origin },
         events: { onReady: onReady, onStateChange: onState },
       });
     };
@@ -190,6 +212,130 @@
     mount();
   }
 
+  function positions() {
+    var map = new Map();
+    Array.prototype.forEach.call(list.children, function (row) {
+      if (!row.classList.contains('leave')) map.set(row, row.getBoundingClientRect());
+    });
+    return map;
+  }
+
+  function playFlip(before) {
+    Array.prototype.forEach.call(list.children, function (row) {
+      var start = before.get(row);
+      if (!start) return;
+      var dy = start.top - row.getBoundingClientRect().top;
+      if (!dy) return;
+      row.style.transition = 'none';
+      row.style.transform = 'translateY(' + dy + 'px)';
+      requestAnimationFrame(function () {
+        row.style.transition = 'transform .18s ease';
+        row.style.transform = '';
+      });
+    });
+  }
+
+  function fill(row, item) {
+    row.draggable = owner;
+    row.classList.toggle('on', item.videoId === currentId);
+    var title = row.querySelector('.title');
+    title.textContent = item.title || item.videoId;
+    if (item.repeat) {
+      var mark = document.createElement('span');
+      mark.className = 'repeat';
+      mark.textContent = ' repeat';
+      title.appendChild(mark);
+    }
+    var sub = row.querySelector('.sub');
+    var bits = [];
+    if (item.author) bits.push(item.author);
+    if (item.note) bits.push(item.note);
+    if (bits.length) {
+      if (!sub) {
+        sub = document.createElement('div');
+        sub.className = 'sub';
+        row.querySelector('.meta').appendChild(sub);
+      }
+      sub.textContent = bits.join(' — ');
+    } else if (sub) {
+      sub.remove();
+    }
+    var trash = row.querySelector('.trash');
+    if (owner && !trash) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'trash';
+      button.setAttribute('aria-label', 'Remove from queue');
+      button.innerHTML = TRASH;
+      button.addEventListener('click', function (event) { removeItem(item.videoId, event); });
+      row.querySelector('.thumb-wrap').appendChild(button);
+    } else if (!owner && trash) {
+      trash.remove();
+    }
+  }
+
+  function buildRow(item) {
+    var row = document.createElement('div');
+    row.className = 'item';
+    row.dataset.id = item.videoId;
+    row.addEventListener('click', function () {
+      if (suppressClick) { suppressClick = false; return; }
+      show(item.videoId);
+    });
+    row.addEventListener('dragstart', function (event) {
+      if (!owner) { event.preventDefault(); return; }
+      draggingId = item.videoId;
+      row.classList.add('dragging');
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', item.videoId);
+    });
+    row.addEventListener('dragend', function () {
+      draggingId = '';
+      row.classList.remove('dragging', 'drop-before', 'drop-after');
+      suppressClick = true;
+    });
+    row.addEventListener('dragover', function (event) {
+      if (!owner || !draggingId || draggingId === item.videoId) return;
+      event.preventDefault();
+      var rect = row.getBoundingClientRect();
+      var before = event.clientY < rect.top + rect.height / 2;
+      row.classList.toggle('drop-before', before);
+      row.classList.toggle('drop-after', !before);
+    });
+    row.addEventListener('dragleave', function () {
+      row.classList.remove('drop-before', 'drop-after');
+    });
+    row.addEventListener('drop', function (event) {
+      event.preventDefault();
+      var before = row.classList.contains('drop-before');
+      row.classList.remove('drop-before', 'drop-after');
+      var ids = items.map(function (entry) { return entry.videoId; });
+      var from = ids.indexOf(draggingId);
+      if (from < 0) return;
+      ids.splice(from, 1);
+      var to = ids.indexOf(item.videoId);
+      if (to < 0) return;
+      if (!before) to += 1;
+      moveTo(draggingId, to);
+    });
+    var wrap = document.createElement('div');
+    wrap.className = 'thumb-wrap';
+    var img = document.createElement('img');
+    img.className = 'thumb';
+    img.alt = '';
+    img.draggable = false;
+    img.src = 'https://i.ytimg.com/vi/' + item.videoId + '/mqdefault.jpg';
+    wrap.appendChild(img);
+    var meta = document.createElement('div');
+    meta.className = 'meta';
+    var title = document.createElement('div');
+    title.className = 'title';
+    meta.appendChild(title);
+    row.append(wrap, meta);
+    fill(row, item);
+    return row;
+  }
+
   function renderList() {
     var key = JSON.stringify(items) + (owner ? ':owner' : ':view');
     if (key === rendered) {
@@ -197,56 +343,38 @@
       return;
     }
     rendered = key;
+    var before = positions();
     var scroll = list.scrollTop;
-    list.replaceChildren();
+    var existing = {};
+    Array.prototype.forEach.call(list.children, function (row) {
+      if (row.dataset.id) existing[row.dataset.id] = row;
+    });
+    var seen = {};
     items.forEach(function (item) {
-      var row = document.createElement('div');
-      row.className = 'item';
-      row.dataset.id = item.videoId;
-      row.addEventListener('click', function () { show(item.videoId); });
-      var wrap = document.createElement('div');
-      wrap.className = 'thumb-wrap';
-      var img = document.createElement('img');
-      img.className = 'thumb';
-      img.alt = '';
-      img.draggable = false;
-      img.src = 'https://i.ytimg.com/vi/' + item.videoId + '/mqdefault.jpg';
-      wrap.appendChild(img);
-      if (owner) {
-        var button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'trash';
-        button.setAttribute('aria-label', 'Remove from queue');
-        button.innerHTML = TRASH;
-        button.addEventListener('click', function (event) { removeItem(item.videoId, event); });
-        wrap.appendChild(button);
+      seen[item.videoId] = true;
+      var row = existing[item.videoId];
+      if (!row) {
+        row = buildRow(item);
+        row.classList.add('enter');
+      } else {
+        row.classList.remove('leave');
+        fill(row, item);
       }
-      var meta = document.createElement('div');
-      meta.className = 'meta';
-      var title = document.createElement('div');
-      title.className = 'title';
-      title.textContent = item.title || item.videoId;
-      if (item.repeat) {
-        var mark = document.createElement('span');
-        mark.className = 'repeat';
-        mark.textContent = ' repeat';
-        title.appendChild(mark);
-      }
-      meta.appendChild(title);
-      var bits = [];
-      if (item.author) bits.push(item.author);
-      if (item.note) bits.push(item.note);
-      if (bits.length) {
-        var sub = document.createElement('div');
-        sub.className = 'sub';
-        sub.textContent = bits.join(' — ');
-        meta.appendChild(sub);
-      }
-      row.append(wrap, meta);
-      if (item.videoId === currentId) row.classList.add('on');
       list.appendChild(row);
     });
+    Object.keys(existing).forEach(function (id) {
+      if (seen[id]) return;
+      var row = existing[id];
+      if (row.classList.contains('leave')) return;
+      row.classList.add('leave');
+      row.addEventListener('animationend', function (event) {
+        if (event.target !== row) return;
+        row.remove();
+      });
+    });
     list.scrollTop = scroll;
+    playFlip(before);
+    markCurrent();
   }
 
   function syncPlayback() {
@@ -274,17 +402,28 @@
     });
   }
 
+  function moveTo(id, index) {
+    var from = items.findIndex(function (item) { return item.videoId === id; });
+    if (from < 0 || from === index) return;
+    var copy = items.slice();
+    var moved = copy.splice(from, 1)[0];
+    copy.splice(index, 0, moved);
+    items = copy;
+    rendered = '';
+    renderList();
+    post('/api/rooms/' + encodeURIComponent(slug) + '/queue/' + encodeURIComponent(id) + '/move', { index: index }).then(function (result) {
+      if (!result.ok) errorEl.textContent = orderMessages[result.data.error] || 'Could not move that video.';
+      return poll();
+    }).catch(function () {
+      errorEl.textContent = orderMessages.down;
+    });
+  }
+
   function poll() {
     return fetch('/' + encodeURIComponent(slug) + '/state.json', { cache: 'no-store', credentials: 'same-origin' }).then(function (response) {
       if (response.status === 404) {
         stopped = true;
-        items = [];
-        rendered = '';
-        list.replaceChildren();
-        ownerBar.hidden = true;
-        show('');
-        var gone = stage.querySelector('.empty');
-        if (gone) gone.textContent = 'This room is gone.';
+        location.replace(location.pathname);
         return;
       }
       return response.json().catch(function () { return null; }).then(function (data) {
@@ -292,9 +431,10 @@
         frozen = !!data.frozen;
         owner = !!data.owner;
         document.body.classList.toggle('owner', owner);
+        document.body.classList.toggle('queue-paused', frozen);
         paused.hidden = !frozen;
         ownerBar.hidden = !owner;
-        freezeBtn.textContent = frozen ? 'Resume orders' : 'Pause orders';
+        freezeBtn.checked = frozen;
         urlInput.disabled = frozen;
         noteInput.disabled = frozen;
         orderBtn.disabled = frozen;
@@ -330,15 +470,17 @@
     });
   });
 
-  freezeBtn.addEventListener('click', function () {
+  freezeBtn.addEventListener('change', function () {
     errorEl.textContent = '';
-    post('/api/rooms/' + encodeURIComponent(slug) + '/freeze', { frozen: !frozen }).then(function (result) {
+    post('/api/rooms/' + encodeURIComponent(slug) + '/freeze', { frozen: freezeBtn.checked }).then(function (result) {
       if (!result.ok) {
-        errorEl.textContent = orderMessages[result.data.error] || 'Could not change orders.';
+        freezeBtn.checked = frozen;
+        errorEl.textContent = orderMessages[result.data.error] || 'Could not change the queue.';
         return;
       }
       return poll();
     }).catch(function () {
+      freezeBtn.checked = frozen;
       errorEl.textContent = orderMessages.down;
     });
   });
