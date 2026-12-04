@@ -22,6 +22,8 @@ Set `MONGO_URI` and `SESSION_SECRET`, then `npm start`. The process listens on `
 
 ## Deploy
 
-The Render project `mitedj` serves `https://mitedj.onrender.com`. A push to `main` on GitHub deploys that service once. `MONGO_URI` and `SESSION_SECRET` live in the Render environment, not in git.
+The Render project `mitedj` serves `https://mitedj.onrender.com`. `MONGO_URI` and `SESSION_SECRET` live in the Render environment, not in git.
 
-GitHub Actions mirrors the public repository to GitLab `naragan/mitedj`, Codeberg `nargan/mitedj`, and Tangled `nargan.tngl.sh/mitedj`. `TANGLED_SSH_KEY` has to be the private key.
+A push to `main` does not reach Render by itself. This repository has no Render GitHub webhook, and auto-deploy on the service is off, so a later GitHub connection cannot start a second build. `.github/workflows/sync-to-render.yml` deploys that commit through the Render API. The key is the GitHub secret `RENDER_API_KEY`.
+
+GitHub Actions also mirrors the public repository to GitLab `naragan/mitedj`, Codeberg `nargan/mitedj`, and Tangled `nargan.tngl.sh/mitedj`. `TANGLED_SSH_KEY` has to be the private key.

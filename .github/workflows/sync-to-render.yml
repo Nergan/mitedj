@@ -1,0 +1,42 @@
+name: Sync to Render
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: render-sync-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ github.server_url == 'https://github.com' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy this commit
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RENDER_API_KEY}" ]; then
+            echo "Secret RENDER_API_KEY is missing on this repository."
+            exit 1
+          fi
+          code="$(curl -sS -o /tmp/render-deploy.json -w "%{http_code}" \
+            --request POST \
+            --header "Authorization: Bearer ${RENDER_API_KEY}" \
+            --header "Accept: application/json" \
+            --header "Content-Type: application/json" \
+            --data "{\"commitId\":\"${COMMIT}\",\"clearCache\":\"do_not_clear\"}" \
+            "https://api.render.com/v1/services/srv-dc91608jo6nc73ddq8e0/deploys")"
+          if [ "${code}" != "201" ] && [ "${code}" != "202" ]; then
+            echo "Render deploy failed with HTTP ${code}."
+            python3 -c 'import pathlib; print(pathlib.Path("/tmp/render-deploy.json").read_text(encoding="utf-8", errors="replace")[:500])'
+            exit 1
+          fi
+          echo "Render accepted the commit (HTTP ${code})."

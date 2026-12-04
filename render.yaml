@@ -1,5 +1,6 @@
 # Live service: Render project mitedj, web service mitedj.
-# A push to GitHub main deploys that service. A second deploy workflow would build twice.
+# This repository has no Render GitHub webhook. Auto-deploy is off.
+# .github/workflows/sync-to-render.yml deploys main once.
 services:
   - type: web
     name: mitedj
@@ -7,6 +8,7 @@ services:
     plan: free
     region: singapore
     branch: main
+    autoDeploy: false
     buildCommand: npm ci --omit=dev
     startCommand: node server.js
     healthCheckPath: /healthz

@@ -12,4 +12,4 @@
 
 Плеер — обычная вставка YouTube, поэтому проверка возраста остаётся на самом видео. Пауза заказов замораживает новые заказы. Удалять видео и комнату может только владелец.
 
-Секреты лежат в окружении Render и в секретах GitHub Actions, не в git. Пуш в `main` один раз выкладывает сервис. Зеркала: GitLab `naragan/mitedj`, Codeberg `nargan/mitedj`, Tangled `nargan.tngl.sh/mitedj`. Для Tangled в секрет кладётся приватный ключ.
+Секреты лежат в окружении Render и в секретах GitHub Actions, не в git. У репозитория нет вебхука Render, автодеплой сервиса выключен. Пуш в `main` выкладывает сервис один раз через `.github/workflows/sync-to-render.yml` и секрет `RENDER_API_KEY`. Зеркала: GitLab `naragan/mitedj`, Codeberg `nargan/mitedj`, Tangled `nargan.tngl.sh/mitedj`. Для Tangled в секрет кладётся приватный ключ.
