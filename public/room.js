@@ -601,6 +601,7 @@
 
   function eyeMode(item) {
     if (item.watched) return 'watched';
+    if (!owner) return 'off';
     var active = item.videoId === currentId && watchId === item.videoId && !watchPaused;
     if (active && (playingNow || watchSeconds > 0)) return 'filling';
     return 'off';
