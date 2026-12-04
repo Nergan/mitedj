@@ -10,9 +10,9 @@ The home page creates a room or enters one. The room name is a UUID unless you r
 
 The password is shown once, blurred, and copied. The server stores a scrypt hash. The browser keeps an HttpOnly session cookie, which JavaScript cannot read. The password is not written to the database, the address bar, or page storage. It cannot be recovered. Losing it means the owner controls are gone unless the browser still has the session.
 
-A room deletes itself six months after the owner last opened it. The database keeps the live queue and the ids of videos that were ordered before. It does not keep request logs or the message from a video that has left the queue.
+A room deletes itself six months after the owner last opened it. The database keeps the live queue, the ids of videos that were ordered before, and the ids the owner has marked watched. It does not keep request logs or the message from a video that has left the queue.
 
-A video already in the queue is rejected, whatever link shape was pasted. Ordering it again after it has left is allowed and marked `repeat`. Playlist links count only for the one video they point at.
+A video already in the queue is rejected, whatever link shape was pasted. Ordering it again after it has left is allowed and marked `repeat`. A watched video stays watched until the owner clicks the eye. Playlist links count only for the one video they point at.
 
 The player uses the normal YouTube embed, so an age check can appear on the video itself. Pause orders freezes new orders and leaves the current queue playable. Only the owner can remove a video, clear the queue, or delete the room.
 
