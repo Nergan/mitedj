@@ -61,8 +61,10 @@ form input, #shown, form button, #owner button, .button { width: 100%; }
 .row { display: flex; flex-direction: column; gap: 8px; }
 #owner { display: flex; flex-direction: row; align-items: stretch; gap: 8px; }
 #owner .switch, #owner #clear-queue, #owner #delete-room {
-  flex: 1 1 0; width: auto; min-width: 0; padding: 4px 6px; font-size: 12px; line-height: 1.2; text-align: center;
+  flex: 1 1 0; width: auto; min-width: 0; height: 42px; padding: 0;
+  display: grid; place-items: center;
 }
+#owner .switch svg, #owner button svg { display: block; }
 .row button { width: 100%; }
 .button { display: block; text-align: center; text-decoration: none; }
 [hidden] { display: none !important; }
@@ -122,10 +124,13 @@ body.queue-paused #order { opacity: 0.55; }
 .sub { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .repeat { color: var(--accent); }
 .switch {
-  display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 10px;
-  border: 1px solid var(--line); background: #2a211b; cursor: pointer;
+  position: relative; border-radius: 10px; border: 1px solid var(--line); background: #2a211b; cursor: pointer;
 }
-.switch input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); padding: 0; }
+.switch input {
+  position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; opacity: 0; overflow: hidden;
+}
+#owner .switch .icon-play, body.queue-paused #owner .switch .icon-pause { display: none; }
+body.queue-paused #owner .switch .icon-play { display: block; }
 body.queue-paused .switch { border-color: var(--accent); }
 
 .room > main { flex: 1; min-width: 0; position: relative; background: #000; }
@@ -136,4 +141,3 @@ body.queue-paused .switch { border-color: var(--accent); }
   position: absolute; z-index: 2; top: 10px; left: 10px; background: rgba(28, 22, 18, 0.9);
 }
 html:not(.noside) #show { display: none; }
-#duration-probe { position: fixed; left: -2000px; top: 0; width: 200px; height: 200px; overflow: hidden; pointer-events: none; }

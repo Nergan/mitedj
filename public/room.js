@@ -28,7 +28,7 @@
   var deleteBtn = document.getElementById('delete-room');
   var hideBtn = document.getElementById('hide');
   var showBtn = document.getElementById('show');
-  var probeHost = document.getElementById('duration-probe');
+  var freezeLabel = document.getElementById('freeze-label');
   var resizer = document.getElementById('resizer');
   var items = [];
   var rendered = '';
@@ -42,11 +42,7 @@
   var apiFailed = false;
   var apiRequested = false;
   var playedAt = 0;
-  var played = false;
-  var generation = 0;
   var durations = {};
-  var skipped = {};
-  var probeBusy = '';
   var stopped = false;
   var draggingId = '';
   var suppressClick = false;
@@ -161,90 +157,32 @@
     tick();
   }
 
-  function scheduleProbe() {
-    if (probeBusy || !probeHost || !window.YT || !YT.Player) return;
-    var id = '';
-    for (var i = 0; i < items.length; i += 1) {
-      var videoId = items[i].videoId;
-      if (videoId === currentId || durations[videoId] || skipped[videoId]) continue;
-      id = videoId;
-      break;
-    }
-    if (!id) return;
-    probeBusy = id;
-    probeHost.replaceChildren();
-    var holder = document.createElement('div');
-    probeHost.appendChild(holder);
-    var settled = false;
-    var timer = setTimeout(function () { finish(0); }, 5000);
-    function finish(seconds) {
-      if (settled || probeBusy !== id) return;
-      settled = true;
-      clearTimeout(timer);
-      if (seconds > 1 && seconds < 86400) rememberDuration(id, seconds);
-      else skipped[id] = true;
-      probeBusy = '';
-      probeHost.replaceChildren();
-      scheduleProbe();
-    }
-    new YT.Player(holder, {
-      host: 'https://www.youtube.com',
-      videoId: id,
-      width: '200',
-      height: '200',
-      playerVars: { autoplay: 0, controls: 0, mute: 1, playsinline: 1, rel: 0, origin: location.origin },
-      events: {
-        onReady: function (event) {
-          try { event.target.mute(); } catch (err) {}
-          var seconds = 0;
-          try { seconds = event.target.getDuration(); } catch (err) {}
-          if (seconds > 1) finish(seconds);
-        },
-        onStateChange: function (event) {
-          var seconds = 0;
-          try { seconds = event.target.getDuration(); } catch (err) {}
-          if (seconds > 1) finish(seconds);
-        },
-        onError: function () { finish(0); },
-      },
-    });
-  }
-
-  function embed(id) {
+  function plain(id) {
+    apiFailed = true;
+    mounting = false;
+    ready = false;
+    player = null;
     var iframe = document.createElement('iframe');
-    var src = 'https://www.youtube.com/embed/' + id + '?rel=0&controls=1&fs=1';
-    if (played) src += '&autoplay=1';
-    iframe.src = src;
+    iframe.src = 'https://www.youtube.com/embed/' + id + '?rel=0&controls=1&fs=1';
     iframe.title = 'YouTube';
     iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
     iframe.allowFullscreen = true;
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
-    return iframe;
+    stage.replaceChildren(iframe);
   }
 
-  function dropPlayer() {
-    generation += 1;
-    player = null;
-    ready = false;
+  function onReady() {
+    ready = true;
     mounting = false;
+    playedAt = Date.now();
+    readMainDuration();
+    var playing = '';
+    try { playing = player.getVideoData().video_id || ''; } catch (err) {}
+    if (currentId && playing && playing !== currentId && typeof player.loadVideoById === 'function') player.loadVideoById(currentId);
   }
 
-  function plain(id) {
-    apiFailed = true;
-    dropPlayer();
-    stage.replaceChildren(embed(id));
-  }
-
-  function usePlain(id) {
-    if (currentId !== id) return;
-    dropPlayer();
-    stage.replaceChildren(embed(id));
-  }
-
-  function onState(event, token) {
-    if (token !== generation) return;
+  function onState(event) {
     if (event.data === 1) {
-      played = true;
       playedAt = Date.now();
       readMainDuration();
     }
@@ -255,50 +193,22 @@
   }
 
   function mount() {
-    if (mounting || !currentId) return;
+    if (mounting) return;
     mounting = true;
     ready = false;
-    var token = generation;
-    var id = currentId;
     stage.replaceChildren();
     var holder = document.createElement('div');
+    holder.id = 'yt';
     stage.appendChild(holder);
     var start = function () {
-      if (token !== generation || !window.YT || !YT.Player || currentId !== id || !holder.isConnected) return;
-      player = new YT.Player(holder, {
+      if (!window.YT || !YT.Player || !currentId) return;
+      player = new YT.Player('yt', {
         host: 'https://www.youtube.com',
-        videoId: id,
+        videoId: currentId,
         width: '100%',
         height: '100%',
-        playerVars: {
-          rel: 0,
-          modestbranding: 1,
-          playsinline: 1,
-          controls: 1,
-          fs: 1,
-          autoplay: played ? 1 : 0,
-          origin: location.origin,
-        },
-        events: {
-          onReady: function (event) {
-            if (token !== generation) return;
-            ready = true;
-            mounting = false;
-            playedAt = Date.now();
-            player = event.target;
-            if (played) {
-              try { event.target.playVideo(); } catch (err) {}
-            }
-            readMainDuration();
-            scheduleProbe();
-          },
-          onStateChange: function (event) { onState(event, token); },
-          onError: function (event) {
-            if (token !== generation) return;
-            var code = event && event.data;
-            if (code === 2 || code === 5 || code === 100 || code === 101 || code === 150) usePlain(id);
-          },
-        },
+        playerVars: { rel: 0, modestbranding: 1, playsinline: 1, controls: 1, fs: 1, origin: location.origin },
+        events: { onReady: onReady, onStateChange: onState },
       });
     };
     if (window.YT && YT.Player) {
@@ -311,8 +221,9 @@
       var script = document.createElement('script');
       script.src = 'https://www.youtube.com/iframe_api';
       script.onerror = function () {
-        if (token !== generation) return;
-        plain(id);
+        mounting = false;
+        apiFailed = true;
+        if (currentId) plain(currentId);
       };
       document.head.appendChild(script);
     }
@@ -321,7 +232,9 @@
   function show(id) {
     if (!id) {
       currentId = '';
-      dropPlayer();
+      mounting = false;
+      ready = false;
+      player = null;
       var empty = document.createElement('p');
       empty.className = 'empty';
       empty.textContent = 'Nothing queued';
@@ -335,17 +248,21 @@
     }
     currentId = id;
     markCurrent();
-    if (probeBusy === id) {
-      probeBusy = '';
-      if (probeHost) probeHost.replaceChildren();
-    }
-    dropPlayer();
     if (apiFailed) {
-      stage.replaceChildren(embed(id));
+      plain(id);
       return;
     }
-    // A new player per video. loadVideoById leaves YouTube's unavailable screen up after a deletion.
+    if (player && ready && typeof player.loadVideoById === 'function') {
+      player.loadVideoById(id);
+      return;
+    }
     mount();
+  }
+
+  function labelFreeze() {
+    var label = freezeBtn.checked ? 'Resume the queue' : 'Pause the queue';
+    freezeBtn.setAttribute('aria-label', label);
+    if (freezeLabel) freezeLabel.title = label;
   }
 
   function positions() {
@@ -428,7 +345,6 @@
     row.dataset.id = item.videoId;
     row.addEventListener('click', function () {
       if (suppressClick) { suppressClick = false; return; }
-      played = true;
       show(item.videoId);
     });
     row.addEventListener('dragstart', function (event) {
@@ -584,13 +500,13 @@
         paused.hidden = !frozen;
         ownerBar.hidden = !owner;
         freezeBtn.checked = frozen;
+        labelFreeze();
         urlInput.disabled = frozen;
         noteInput.disabled = frozen;
         orderBtn.disabled = frozen;
         items = (data.items || []).filter(function (item) { return item && VIDEO.test(item.videoId || ''); });
         renderList();
         syncPlayback();
-        scheduleProbe();
       });
     });
   }
@@ -622,15 +538,21 @@
 
   freezeBtn.addEventListener('change', function () {
     errorEl.textContent = '';
+    document.body.classList.toggle('queue-paused', freezeBtn.checked);
+    labelFreeze();
     post('/api/rooms/' + encodeURIComponent(slug) + '/freeze', { frozen: freezeBtn.checked }).then(function (result) {
       if (!result.ok) {
         freezeBtn.checked = frozen;
+        document.body.classList.toggle('queue-paused', frozen);
+        labelFreeze();
         errorEl.textContent = orderMessages[result.data.error] || 'Could not change the queue.';
         return;
       }
       return poll();
     }).catch(function () {
       freezeBtn.checked = frozen;
+      document.body.classList.toggle('queue-paused', frozen);
+      labelFreeze();
       errorEl.textContent = orderMessages.down;
     });
   });

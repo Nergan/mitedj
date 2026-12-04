@@ -167,9 +167,17 @@ function roomHtml(slug) {
 <p id="order-error" class="err"></p>
 </form>
 <div id="owner" hidden>
-<label class="switch"><input type="checkbox" id="freeze"> Pause the queue</label>
-<button type="button" id="clear-queue">Clear</button>
-<button type="button" id="delete-room">Delete room</button>
+<label class="switch" id="freeze-label" title="Pause the queue">
+<input type="checkbox" id="freeze" aria-label="Pause the queue">
+<svg class="icon-pause" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+<svg class="icon-play" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 5v14l12-7z"/></svg>
+</label>
+<button type="button" id="clear-queue" aria-label="Clear the queue" title="Clear the queue">
+<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h9M4 12h9M4 17h6M16 15l5 5M21 15l-5 5"/></svg>
+</button>
+<button type="button" id="delete-room" aria-label="Delete room" title="Delete room">
+<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>
+</button>
 </div>
 <div class="resizer" id="resizer" title="Drag to resize"></div>
 </aside>
@@ -180,7 +188,6 @@ function roomHtml(slug) {
 <div id="stage"><p class="empty">Loading queue</p></div>
 </main>
 </div>
-<div id="duration-probe" aria-hidden="true"></div>
 <noscript>JavaScript is required.</noscript>
 <script src="/room.js"></script>
 </body>
