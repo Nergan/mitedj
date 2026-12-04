@@ -412,6 +412,18 @@ async function deleteItem(state, req, res, ip, raw, videoId) {
   return json(res, 200, { ok: true });
 }
 
+async function forgetRepeat(state, req, res, ip, raw, videoId) {
+  if (!state.allow(`mutate:${ip}`, 60, 60 * 1000)) return json(res, 429, { error: 'rate' });
+  const name = normalizeSlug(raw);
+  if (name.error || !VIDEO.test(videoId)) return json(res, 404, { error: 'missing' });
+  if (!sessionSlugs(state, req).includes(name.slug)) return json(res, 401, { error: 'owner' });
+  if (!state.db) return json(res, 503, { error: 'down' });
+  await readJson(req);
+  const ok = await state.db.forgetRepeat(name.slug, videoId);
+  if (!ok) return json(res, 404, { error: 'missing' });
+  return json(res, 200, { ok: true });
+}
+
 async function moveItem(state, req, res, ip, raw, videoId) {
   if (!state.allow(`mutate:${ip}`, 60, 60 * 1000)) return json(res, 429, { error: 'rate' });
   const name = normalizeSlug(raw);
@@ -495,6 +507,8 @@ async function handle(state, req, res) {
     if (queueDelete) return deleteItem(state, req, res, ip, segment(queueDelete[1]), segment(queueDelete[2]));
     const queueMove = pathname.match(/^\/api\/rooms\/([^/]+)\/queue\/([^/]+)\/move$/);
     if (queueMove) return moveItem(state, req, res, ip, segment(queueMove[1]), segment(queueMove[2]));
+    const queueForget = pathname.match(/^\/api\/rooms\/([^/]+)\/queue\/([^/]+)\/forget$/);
+    if (queueForget) return forgetRepeat(state, req, res, ip, segment(queueForget[1]), segment(queueForget[2]));
     const action = pathname.match(/^\/api\/rooms\/([^/]+)\/(delete|freeze|order|clear)$/);
     if (action) return roomAction(state, req, res, ip, segment(action[1]), action[2]);
     return json(res, 404, { error: 'missing' });

@@ -1,6 +1,7 @@
 (function () {
   var VIDEO = /^[a-zA-Z0-9_-]{11}$/;
   var TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h5v2H3V5h5zm-2 6h14l-1.2 12H8.2z"/><path fill="#1c1612" d="M10 11h1.6v7H10zm4.4 0H16v7h-1.6z"/></svg>';
+  var REPEAT = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 0 1 13.6-5.7M20 4v6h-6M20 12a8 8 0 0 1-13.6 5.7M4 20v-6h6"/></svg>';
   var orderMessages = {
     duplicate: 'That video is already in the queue.',
     frozen: 'The queue is paused.',
@@ -44,7 +45,7 @@
   var durations = {};
   var stopped = false;
   var draggingId = '';
-  var dropIndex = -1;
+  var dragPoint = null;
   var suppressClick = false;
 
   function storageGet(key) {
@@ -135,22 +136,40 @@
     return to;
   }
 
-  list.addEventListener('dragover', function (event) {
-    if (!owner || !draggingId) return;
+  function placeFromPoint(x, y) {
+    if (!draggingId) return;
+    dragPoint = { x: x, y: y };
+    var rows = list.querySelectorAll('.item');
+    var target = null;
+    var after = false;
+    for (var i = 0; i < rows.length; i += 1) {
+      var row = rows[i];
+      if (row.dataset.id === draggingId) continue;
+      var rect = row.getBoundingClientRect();
+      if (y < rect.top + rect.height / 2) {
+        target = row;
+        after = false;
+        break;
+      }
+      target = row;
+      after = true;
+    }
+    if (target) placeSlot(target, after);
+  }
+
+  list.addEventListener('wheel', function (event) {
+    if (!draggingId) return;
+    var delta = event.deltaY;
+    if (event.deltaMode === 1) delta *= 16;
+    if (event.deltaMode === 2) delta *= list.clientHeight;
+    list.scrollTop += delta;
     event.preventDefault();
-    var row = event.target.closest ? event.target.closest('.item') : null;
-    if (!row || !list.contains(row) || row.dataset.id === draggingId) return;
-    var rect = row.getBoundingClientRect();
-    placeSlot(row, event.clientY >= rect.top + rect.height / 2);
-  });
-  list.addEventListener('drop', function (event) {
-    if (!owner || !draggingId) return;
-    event.preventDefault();
-    dropIndex = slotIndex(draggingId);
-  });
+    if (dragPoint) placeFromPoint(dragPoint.x, dragPoint.y);
+  }, { passive: false });
+
   function tipText(target) {
     if (!target || !target.closest || draggingId) return '';
-    var control = target.closest('button, .resizer');
+    var control = target.closest('button, .resizer, .repeat');
     if (control) return control.getAttribute('data-tip') || '';
     var row = target.closest('.item');
     if (row && list.contains(row)) return row.dataset.title || '';
@@ -379,16 +398,37 @@
   }
 
   function fill(row, item) {
-    row.draggable = owner;
     row.classList.toggle('on', item.videoId === currentId);
     var title = row.querySelector('.title');
     row.dataset.title = item.title || item.videoId;
     title.textContent = item.title || item.videoId;
+    var titleRow = row.querySelector('.title-row');
+    var mark = titleRow.querySelector('.repeat');
     if (item.repeat) {
-      var mark = document.createElement('span');
-      mark.className = 'repeat';
-      mark.textContent = ' repeat';
-      title.appendChild(mark);
+      var want = owner ? 'BUTTON' : 'SPAN';
+      if (mark && mark.tagName !== want) {
+        mark.remove();
+        mark = null;
+      }
+      if (!mark) {
+        mark = document.createElement(owner ? 'button' : 'span');
+        mark.className = 'repeat';
+        mark.innerHTML = REPEAT;
+        if (owner) {
+          mark.type = 'button';
+          mark.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            clearRepeat(item.videoId);
+          });
+        }
+        titleRow.appendChild(mark);
+      }
+      var label = owner ? 'Ordered before. Click to clear.' : 'Ordered before.';
+      mark.setAttribute('data-tip', label);
+      mark.setAttribute('aria-label', label);
+    } else if (mark) {
+      mark.remove();
     }
     var sub = row.querySelector('.sub');
     if (!item.author && !item.note) {
@@ -444,23 +484,41 @@
       if (suppressClick) { suppressClick = false; return; }
       show(item.videoId);
     });
-    row.addEventListener('dragstart', function (event) {
-      if (!owner) { event.preventDefault(); return; }
-      draggingId = item.videoId;
-      row.classList.add('dragging');
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', item.videoId);
-    });
-    row.addEventListener('dragend', function () {
-      var id = draggingId;
-      var to = dropIndex;
-      draggingId = '';
-      dropIndex = -1;
-      row.classList.remove('dragging');
-      clearSlot();
-      suppressClick = true;
-      tip.hidden = true;
-      if (to >= 0) moveTo(id, to);
+    row.addEventListener('pointerdown', function (event) {
+      if (!owner || event.button !== 0) return;
+      if (event.target.closest && event.target.closest('button, .repeat')) return;
+      var startY = event.clientY;
+      var moved = false;
+      row.setPointerCapture(event.pointerId);
+      function move(ev) {
+        if (ev.pointerId !== event.pointerId) return;
+        if (!moved && Math.abs(ev.clientY - startY) < 4) return;
+        if (!moved) {
+          moved = true;
+          draggingId = item.videoId;
+          row.classList.add('dragging');
+        }
+        placeFromPoint(ev.clientX, ev.clientY);
+      }
+      function end(ev) {
+        if (ev.pointerId !== event.pointerId) return;
+        row.removeEventListener('pointermove', move);
+        row.removeEventListener('pointerup', end);
+        row.removeEventListener('pointercancel', end);
+        if (!moved) return;
+        var id = draggingId;
+        var to = slotIndex(id);
+        draggingId = '';
+        dragPoint = null;
+        row.classList.remove('dragging');
+        clearSlot();
+        suppressClick = true;
+        tip.hidden = true;
+        if (to >= 0) moveTo(id, to);
+      }
+      row.addEventListener('pointermove', move);
+      row.addEventListener('pointerup', end);
+      row.addEventListener('pointercancel', end);
     });
     var wrap = document.createElement('div');
     wrap.className = 'thumb-wrap';
@@ -472,9 +530,12 @@
     wrap.appendChild(img);
     var meta = document.createElement('div');
     meta.className = 'meta';
+    var titleRow = document.createElement('div');
+    titleRow.className = 'title-row';
     var title = document.createElement('div');
     title.className = 'title';
-    meta.appendChild(title);
+    titleRow.appendChild(title);
+    meta.appendChild(titleRow);
     row.append(wrap, meta);
     fill(row, item);
     return row;
@@ -531,6 +592,22 @@
       return;
     }
     show(items[Math.min(currentIndex, items.length - 1)].videoId);
+  }
+
+  function clearRepeat(id) {
+    var found = items.find(function (item) { return item.videoId === id; });
+    if (found) found.repeat = false;
+    rendered = '';
+    renderList();
+    post('/api/rooms/' + encodeURIComponent(slug) + '/queue/' + encodeURIComponent(id) + '/forget', {}).then(function (result) {
+      if (!result.ok) {
+        errorEl.textContent = orderMessages[result.data.error] || 'Could not clear that mark.';
+        return poll();
+      }
+      return poll();
+    }).catch(function () {
+      errorEl.textContent = orderMessages.down;
+    });
   }
 
   function removeItem(id, event) {
