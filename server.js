@@ -219,6 +219,17 @@ function json(res, status, body, setCookie) {
   write(res, status, JSON.stringify(body), 'application/json; charset=utf-8', setCookie ? { 'Set-Cookie': setCookie } : null);
 }
 
+const ORDER_CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Max-Age': '86400',
+};
+
+function orderJson(res, status, body) {
+  write(res, status, JSON.stringify(body), 'application/json; charset=utf-8', ORDER_CORS);
+}
+
 function file(res, item) {
   res.writeHead(200, {
     ...SECURITY,
@@ -389,15 +400,16 @@ async function enterRoom(state, req, res, ip) {
   return json(res, 200, { slug: name.slug }, cookieHeader(state, req, grant(sessionSlugs(state, req), name.slug)));
 }
 
-async function orderVideo(state, req, res, ip, slug) {
-  if (!state.allow(`order:${ip}`, 40, 10 * 60 * 1000)) return json(res, 429, { error: 'rate' });
+async function orderVideo(state, req, res, ip, slug, reply = json) {
+  if (!state.allow(`order:${ip}`, 40, 10 * 60 * 1000)) return reply(res, 429, { error: 'rate' });
+  if (!state.db) return reply(res, 503, { error: 'down' });
   const body = await readJson(req);
   const videoId = youtubeId(body.url);
-  if (!videoId) return json(res, 400, { error: 'invalid' });
+  if (!videoId) return reply(res, 400, { error: 'invalid' });
   const result = await state.db.order(slug, videoId, cleanNote(body.note), () => videoMeta(videoId));
-  if (!result.error) return json(res, 200, { ok: true });
+  if (!result.error) return reply(res, 200, { ok: true, repeat: !!result.repeat });
   const status = result.error === 'missing' ? 404 : result.error === 'frozen' ? 423 : 409;
-  return json(res, status, { error: result.error });
+  return reply(res, status, { error: result.error });
 }
 
 async function deleteItem(state, req, res, ip, raw, videoId) {
@@ -497,6 +509,18 @@ async function handle(state, req, res) {
   if (req.method === 'GET' && pathname === '/favicon.ico') return file(res, files['/favicon.svg']);
   if (req.method === 'GET' && files[pathname]) return file(res, files[pathname]);
   if (req.method === 'GET' && pathname === '/') return html(res, 200, homeHtml());
+
+  const orders = pathname.match(/^\/api\/rooms\/([^/]+)\/orders$/);
+  if (orders && (req.method === 'POST' || req.method === 'OPTIONS')) {
+    if (req.method === 'OPTIONS') return write(res, 204, '', 'text/plain; charset=utf-8', ORDER_CORS);
+    const name = normalizeSlug(segment(orders[1]));
+    if (name.error) return orderJson(res, 404, { error: 'missing' });
+    try {
+      return await orderVideo(state, req, res, clientIp(req), name.slug, orderJson);
+    } catch (err) {
+      return orderJson(res, err.status || 500, { error: err.error || 'down' });
+    }
+  }
 
   if (req.method === 'POST') {
     if (!sameOrigin(req)) return json(res, 403, { error: 'origin' });

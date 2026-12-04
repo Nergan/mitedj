@@ -15,3 +15,13 @@ A room deletes itself six months after the owner last opened it. The database ke
 A video already in the queue is rejected, whatever link shape was pasted. Ordering it again after it has left is allowed and marked `repeat`. Playlist links count only for the one video they point at.
 
 The player uses the normal YouTube embed, so an age check can appear on the video itself. Pause orders freezes new orders and leaves the current queue playable. Only the owner can remove a video, clear the queue, or delete the room.
+
+## Ordering without the page
+
+`POST /api/rooms/<room>/orders` with `Content-Type: application/json`:
+
+```json
+{ "url": "https://www.youtube.com/watch?v=xxxxxxxxxxx", "note": "name or message" }
+```
+
+`note` is optional and at most 80 characters. The request does not need the room password and cannot pause, remove, or delete anything. It follows the same queue rules as the page. A new order answers `{ "ok": true, "repeat": false }`. `repeat` is true when that video was ordered in this room before. Other answers are `{ "error": "invalid" }`, `duplicate`, `full`, `frozen`, `missing`, `rate`, or `down`.
