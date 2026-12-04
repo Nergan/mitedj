@@ -35,7 +35,7 @@
   var player = null;
   var ready = false;
   var mounting = false;
-  var usePlain = false;
+  var apiFailed = false;
   var apiRequested = false;
   var playedAt = 0;
   var stopped = false;
@@ -93,7 +93,7 @@
   }
 
   function plain(id) {
-    usePlain = true;
+    apiFailed = true;
     mounting = false;
     ready = false;
     player = null;
@@ -153,7 +153,7 @@
       script.src = 'https://www.youtube.com/iframe_api';
       script.onerror = function () {
         mounting = false;
-        usePlain = true;
+        apiFailed = true;
         if (currentId) plain(currentId);
       };
       document.head.appendChild(script);
@@ -179,7 +179,7 @@
     }
     currentId = id;
     markCurrent();
-    if (usePlain) {
+    if (apiFailed) {
       plain(id);
       return;
     }
@@ -354,8 +354,8 @@
   });
 
   setTimeout(function () {
-    if (usePlain || ready || stage.querySelector('iframe')) return;
-    usePlain = true;
+    if (ready || !apiRequested || stage.querySelector('iframe')) return;
+    apiFailed = true;
     mounting = false;
     if (currentId) plain(currentId);
   }, 8000);
