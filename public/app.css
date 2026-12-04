@@ -139,6 +139,7 @@ body.queue-paused #order { opacity: 0.55; }
 .meta { min-width: 0; flex: 1; }
 .title { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .sub { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note { font-style: italic; }
 .repeat { color: var(--accent); }
 .switch {
   position: relative; border-radius: 10px; border: 1px solid var(--line); background: #2a211b; cursor: pointer;

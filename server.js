@@ -77,7 +77,7 @@ function homeHtml() {
 <label for="create-password">Password</label>
 <div class="secret">
 <input id="create-password" name="password" type="password" autocomplete="new-password" maxlength="200" required>
-<button type="button" class="peek" data-for="create-password" aria-label="Show password">${EYE}</button>
+<button type="button" class="peek" data-for="create-password" data-tip="Show password" aria-label="Show password">${EYE}</button>
 </div>
 <p class="warn">Choose a password and keep it. It cannot be recovered. It is not saved on the server, and this page cannot read the browser password manager. Do not put the password in the stream title, chat, or a public note. Anyone who has it can delete the room and its queue. It is shown once, then only the owner session remains in this browser.</p>
 <button type="submit">Create</button>
@@ -90,7 +90,7 @@ function homeHtml() {
 <label for="enter-password">Password</label>
 <div class="secret">
 <input id="enter-password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
-<button type="button" class="peek" data-for="enter-password" aria-label="Show password">${EYE}</button>
+<button type="button" class="peek" data-for="enter-password" data-tip="Show password" aria-label="Show password">${EYE}</button>
 </div>
 <button type="submit">Enter</button>
 <p id="enter-error" class="err"></p>
@@ -153,7 +153,7 @@ function roomHtml(slug) {
 <aside>
 <div class="list-wrap">
 <div id="list"></div>
-<button type="button" id="hide" class="icon-btn" aria-label="Hide the queue" aria-expanded="true">
+<button type="button" id="hide" class="icon-btn" data-tip="Hide the queue" aria-label="Hide the queue" aria-expanded="true">
 <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/></svg>
 </button>
 </div>
@@ -163,27 +163,27 @@ function roomHtml(slug) {
 <input name="url" placeholder="YouTube link" spellcheck="false" autocomplete="off" required>
 <input name="note" maxlength="80" placeholder="Name or message" autocomplete="off">
 </div>
-<button type="submit" aria-label="Order" title="Order">
+<button type="submit" data-tip="Order" aria-label="Order">
 <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
 </button>
 <p id="order-error" class="err"></p>
 </form>
 <div id="owner" hidden>
-<button type="button" id="freeze" class="switch" aria-pressed="false" aria-label="Pause the queue" title="Pause the queue">
+<button type="button" id="freeze" class="switch" aria-pressed="false" data-tip="Pause the queue" aria-label="Pause the queue">
 <svg class="icon-pause" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
 <svg class="icon-play" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 5v14l12-7z"/></svg>
 </button>
-<button type="button" id="clear-queue" aria-label="Clear the queue" title="Clear the queue">
+<button type="button" id="clear-queue" data-tip="Clear the queue" aria-label="Clear the queue">
 <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h9M4 12h9M4 17h6M16 15l5 5M21 15l-5 5"/></svg>
 </button>
-<button type="button" id="delete-room" aria-label="Delete room" title="Delete room">
+<button type="button" id="delete-room" data-tip="Delete room" aria-label="Delete room">
 <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>
 </button>
 </div>
-<div class="resizer" id="resizer" title="Drag to resize"></div>
+<div class="resizer" id="resizer" data-tip="Drag to resize"></div>
 </aside>
 <main>
-<button type="button" id="show" class="icon-btn" aria-label="Show the queue" aria-expanded="false">
+<button type="button" id="show" class="icon-btn" data-tip="Show the queue" aria-label="Show the queue" aria-expanded="false">
 <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg>
 </button>
 <div id="stage"><p class="empty">Loading queue</p></div>

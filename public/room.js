@@ -148,13 +148,16 @@
     event.preventDefault();
     dropIndex = slotIndex(draggingId);
   });
-  list.addEventListener('mousemove', function (event) {
-    var row = event.target.closest ? event.target.closest('.item') : null;
-    if (!row || draggingId || !list.contains(row)) {
-      tip.hidden = true;
-      return;
-    }
-    var text = row.dataset.title || '';
+  function tipText(target) {
+    if (!target || !target.closest || draggingId) return '';
+    var control = target.closest('button, .resizer');
+    if (control) return control.getAttribute('data-tip') || '';
+    var row = target.closest('.item');
+    if (row && list.contains(row)) return row.dataset.title || '';
+    return '';
+  }
+
+  function placeTip(event, text) {
     if (!text) {
       tip.hidden = true;
       return;
@@ -171,8 +174,14 @@
     if (y + height > window.innerHeight - 8) y = event.clientY - height - 12;
     tip.style.left = Math.max(8, x) + 'px';
     tip.style.top = Math.max(8, y) + 'px';
+  }
+
+  document.addEventListener('mousemove', function (event) {
+    placeTip(event, tipText(event.target));
   });
-  list.addEventListener('mouseleave', function () { tip.hidden = true; });
+  document.addEventListener('mouseout', function (event) {
+    if (!event.relatedTarget) tip.hidden = true;
+  });
   list.addEventListener('scroll', function () { tip.hidden = true; });
 
   function post(path, body) {
@@ -342,7 +351,7 @@
     freezeBtn.setAttribute('aria-pressed', value ? 'true' : 'false');
     var label = value ? 'Resume the queue' : 'Pause the queue';
     freezeBtn.setAttribute('aria-label', label);
-    freezeBtn.title = label;
+    freezeBtn.setAttribute('data-tip', label);
   }
 
   function positions() {
@@ -382,18 +391,23 @@
       title.appendChild(mark);
     }
     var sub = row.querySelector('.sub');
-    var bits = [];
-    if (item.author) bits.push(item.author);
-    if (item.note) bits.push(item.note);
-    if (bits.length) {
+    if (!item.author && !item.note) {
+      if (sub) sub.remove();
+    } else {
       if (!sub) {
         sub = document.createElement('div');
         sub.className = 'sub';
         row.querySelector('.meta').appendChild(sub);
       }
-      sub.textContent = bits.join(' — ');
-    } else if (sub) {
-      sub.remove();
+      sub.textContent = '';
+      if (item.author) sub.appendChild(document.createTextNode(item.author));
+      if (item.author && item.note) sub.appendChild(document.createTextNode(' — '));
+      if (item.note) {
+        var note = document.createElement('em');
+        note.className = 'note';
+        note.textContent = item.note;
+        sub.appendChild(note);
+      }
     }
     var trash = row.querySelector('.trash');
     if (owner && !trash) {
@@ -401,6 +415,7 @@
       button.type = 'button';
       button.className = 'trash';
       button.setAttribute('aria-label', 'Remove from queue');
+      button.setAttribute('data-tip', 'Remove from queue');
       button.innerHTML = TRASH;
       button.addEventListener('click', function (event) { removeItem(item.videoId, event); });
       row.querySelector('.thumb-wrap').appendChild(button);

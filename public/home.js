@@ -32,8 +32,35 @@
       var show = input.type === 'password';
       input.type = show ? 'text' : 'password';
       button.classList.toggle('open', show);
-      button.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      var label = show ? 'Hide password' : 'Show password';
+      button.setAttribute('aria-label', label);
+      button.setAttribute('data-tip', label);
     });
+  });
+
+  var tip = document.createElement('div');
+  tip.id = 'tip';
+  tip.hidden = true;
+  document.body.appendChild(tip);
+  document.addEventListener('mousemove', function (event) {
+    var control = event.target.closest ? event.target.closest('[data-tip]') : null;
+    var text = control ? control.getAttribute('data-tip') : '';
+    if (!text) {
+      tip.hidden = true;
+      return;
+    }
+    tip.textContent = text;
+    tip.hidden = false;
+    var x = event.clientX + 14;
+    var y = event.clientY + 18;
+    tip.style.left = '0px';
+    tip.style.top = '0px';
+    var width = tip.offsetWidth;
+    var height = tip.offsetHeight;
+    if (x + width > window.innerWidth - 8) x = event.clientX - width - 14;
+    if (y + height > window.innerHeight - 8) y = event.clientY - height - 12;
+    tip.style.left = Math.max(8, x) + 'px';
+    tip.style.top = Math.max(8, y) + 'px';
   });
 
   function say(id, code) {
