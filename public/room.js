@@ -28,7 +28,6 @@
   var deleteBtn = document.getElementById('delete-room');
   var hideBtn = document.getElementById('hide');
   var showBtn = document.getElementById('show');
-  var freezeLabel = document.getElementById('freeze-label');
   var resizer = document.getElementById('resizer');
   var items = [];
   var rendered = '';
@@ -45,6 +44,7 @@
   var durations = {};
   var stopped = false;
   var draggingId = '';
+  var dropIndex = -1;
   var suppressClick = false;
 
   function storageGet(key) {
@@ -95,6 +95,85 @@
     resizer.addEventListener('pointermove', move);
     resizer.addEventListener('pointerup', up, { once: true });
   });
+
+  var tip = document.createElement('div');
+  tip.id = 'tip';
+  tip.hidden = true;
+  document.body.appendChild(tip);
+
+  function clearSlot() {
+    var slot = list.querySelector('.slot');
+    if (slot) slot.remove();
+  }
+
+  function placeSlot(row, after) {
+    var slot = list.querySelector('.slot');
+    if (!slot) {
+      slot = document.createElement('div');
+      slot.className = 'slot';
+      slot.setAttribute('aria-hidden', 'true');
+    }
+    if (after) {
+      var next = row.nextElementSibling;
+      if (next === slot) return;
+      if (next) list.insertBefore(slot, next);
+      else list.appendChild(slot);
+    } else if (row.previousElementSibling !== slot) {
+      list.insertBefore(slot, row);
+    }
+  }
+
+  function slotIndex(id) {
+    var slot = list.querySelector('.slot');
+    if (!slot) return -1;
+    var to = 0;
+    var child = slot.previousElementSibling;
+    while (child) {
+      if (child.classList.contains('item') && child.dataset.id !== id) to += 1;
+      child = child.previousElementSibling;
+    }
+    return to;
+  }
+
+  list.addEventListener('dragover', function (event) {
+    if (!owner || !draggingId) return;
+    event.preventDefault();
+    var row = event.target.closest ? event.target.closest('.item') : null;
+    if (!row || !list.contains(row) || row.dataset.id === draggingId) return;
+    var rect = row.getBoundingClientRect();
+    placeSlot(row, event.clientY >= rect.top + rect.height / 2);
+  });
+  list.addEventListener('drop', function (event) {
+    if (!owner || !draggingId) return;
+    event.preventDefault();
+    dropIndex = slotIndex(draggingId);
+  });
+  list.addEventListener('mousemove', function (event) {
+    var row = event.target.closest ? event.target.closest('.item') : null;
+    if (!row || draggingId || !list.contains(row)) {
+      tip.hidden = true;
+      return;
+    }
+    var text = row.dataset.title || '';
+    if (!text) {
+      tip.hidden = true;
+      return;
+    }
+    tip.textContent = text;
+    tip.hidden = false;
+    var x = event.clientX + 14;
+    var y = event.clientY + 18;
+    tip.style.left = '0px';
+    tip.style.top = '0px';
+    var width = tip.offsetWidth;
+    var height = tip.offsetHeight;
+    if (x + width > window.innerWidth - 8) x = event.clientX - width - 14;
+    if (y + height > window.innerHeight - 8) y = event.clientY - height - 12;
+    tip.style.left = Math.max(8, x) + 'px';
+    tip.style.top = Math.max(8, y) + 'px';
+  });
+  list.addEventListener('mouseleave', function () { tip.hidden = true; });
+  list.addEventListener('scroll', function () { tip.hidden = true; });
 
   function post(path, body) {
     return fetch(path, {
@@ -178,7 +257,7 @@
     readMainDuration();
     var playing = '';
     try { playing = player.getVideoData().video_id || ''; } catch (err) {}
-    if (currentId && playing && playing !== currentId && typeof player.loadVideoById === 'function') player.loadVideoById(currentId);
+    if (currentId && playing && playing !== currentId && typeof player.cueVideoById === 'function') player.cueVideoById(currentId);
   }
 
   function onState(event) {
@@ -207,7 +286,7 @@
         videoId: currentId,
         width: '100%',
         height: '100%',
-        playerVars: { rel: 0, modestbranding: 1, playsinline: 1, controls: 1, fs: 1, origin: location.origin },
+        playerVars: { rel: 0, modestbranding: 1, playsinline: 1, controls: 1, fs: 1, autoplay: 0, origin: location.origin },
         events: { onReady: onReady, onStateChange: onState },
       });
     };
@@ -252,23 +331,25 @@
       plain(id);
       return;
     }
-    if (player && ready && typeof player.loadVideoById === 'function') {
-      player.loadVideoById(id);
+    if (player && ready && typeof player.cueVideoById === 'function') {
+      player.cueVideoById(id);
       return;
     }
     mount();
   }
 
-  function labelFreeze() {
-    var label = freezeBtn.checked ? 'Resume the queue' : 'Pause the queue';
+  function setFreeze(value) {
+    freezeBtn.setAttribute('aria-pressed', value ? 'true' : 'false');
+    var label = value ? 'Resume the queue' : 'Pause the queue';
     freezeBtn.setAttribute('aria-label', label);
-    if (freezeLabel) freezeLabel.title = label;
+    freezeBtn.title = label;
   }
 
   function positions() {
     var map = new Map();
     Array.prototype.forEach.call(list.children, function (row) {
-      if (!row.classList.contains('leave')) map.set(row, row.getBoundingClientRect());
+      if (!row.classList.contains('item') || row.classList.contains('leave')) return;
+      map.set(row, row.getBoundingClientRect());
     });
     return map;
   }
@@ -292,6 +373,7 @@
     row.draggable = owner;
     row.classList.toggle('on', item.videoId === currentId);
     var title = row.querySelector('.title');
+    row.dataset.title = item.title || item.videoId;
     title.textContent = item.title || item.videoId;
     if (item.repeat) {
       var mark = document.createElement('span');
@@ -355,33 +437,15 @@
       event.dataTransfer.setData('text/plain', item.videoId);
     });
     row.addEventListener('dragend', function () {
+      var id = draggingId;
+      var to = dropIndex;
       draggingId = '';
-      row.classList.remove('dragging', 'drop-before', 'drop-after');
+      dropIndex = -1;
+      row.classList.remove('dragging');
+      clearSlot();
       suppressClick = true;
-    });
-    row.addEventListener('dragover', function (event) {
-      if (!owner || !draggingId || draggingId === item.videoId) return;
-      event.preventDefault();
-      var rect = row.getBoundingClientRect();
-      var before = event.clientY < rect.top + rect.height / 2;
-      row.classList.toggle('drop-before', before);
-      row.classList.toggle('drop-after', !before);
-    });
-    row.addEventListener('dragleave', function () {
-      row.classList.remove('drop-before', 'drop-after');
-    });
-    row.addEventListener('drop', function (event) {
-      event.preventDefault();
-      var before = row.classList.contains('drop-before');
-      row.classList.remove('drop-before', 'drop-after');
-      var ids = items.map(function (entry) { return entry.videoId; });
-      var from = ids.indexOf(draggingId);
-      if (from < 0) return;
-      ids.splice(from, 1);
-      var to = ids.indexOf(item.videoId);
-      if (to < 0) return;
-      if (!before) to += 1;
-      moveTo(draggingId, to);
+      tip.hidden = true;
+      if (to >= 0) moveTo(id, to);
     });
     var wrap = document.createElement('div');
     wrap.className = 'thumb-wrap';
@@ -499,8 +563,7 @@
         document.body.classList.toggle('queue-paused', frozen);
         paused.hidden = !frozen;
         ownerBar.hidden = !owner;
-        freezeBtn.checked = frozen;
-        labelFreeze();
+        setFreeze(frozen);
         urlInput.disabled = frozen;
         noteInput.disabled = frozen;
         orderBtn.disabled = frozen;
@@ -536,23 +599,22 @@
     });
   });
 
-  freezeBtn.addEventListener('change', function () {
+  freezeBtn.addEventListener('click', function () {
+    var next = freezeBtn.getAttribute('aria-pressed') !== 'true';
     errorEl.textContent = '';
-    document.body.classList.toggle('queue-paused', freezeBtn.checked);
-    labelFreeze();
-    post('/api/rooms/' + encodeURIComponent(slug) + '/freeze', { frozen: freezeBtn.checked }).then(function (result) {
+    document.body.classList.toggle('queue-paused', next);
+    setFreeze(next);
+    post('/api/rooms/' + encodeURIComponent(slug) + '/freeze', { frozen: next }).then(function (result) {
       if (!result.ok) {
-        freezeBtn.checked = frozen;
         document.body.classList.toggle('queue-paused', frozen);
-        labelFreeze();
+        setFreeze(frozen);
         errorEl.textContent = orderMessages[result.data.error] || 'Could not change the queue.';
         return;
       }
       return poll();
     }).catch(function () {
-      freezeBtn.checked = frozen;
       document.body.classList.toggle('queue-paused', frozen);
-      labelFreeze();
+      setFreeze(frozen);
       errorEl.textContent = orderMessages.down;
     });
   });

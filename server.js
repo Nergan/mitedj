@@ -52,9 +52,7 @@ function esc(value) {
   }[ch]));
 }
 
-const EYE_OPEN = '<svg class="eye-open" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
-const EYE_SHUT = '<svg class="eye-shut" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 4l16 16"/></svg>';
-const EYE = EYE_OPEN + EYE_SHUT;
+const EYE = '<svg class="eye" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path class="eye-slash" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 5l16 14"/></svg>';
 
 function homeHtml() {
   const suggested = crypto.randomUUID();
@@ -153,25 +151,28 @@ function roomHtml(slug) {
 <body class="room-page" data-slug="${safe}">
 <div class="room">
 <aside>
-<div class="side-head">
+<div class="list-wrap">
+<div id="list"></div>
 <button type="button" id="hide" class="icon-btn" aria-label="Hide the queue" aria-expanded="true">
-<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
+<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/></svg>
 </button>
 </div>
-<div id="list"></div>
 <p id="paused" hidden>The queue is paused. New videos are not accepted.</p>
 <form id="order" method="post" action="/">
+<div class="order-fields">
 <input name="url" placeholder="YouTube link" spellcheck="false" autocomplete="off" required>
 <input name="note" maxlength="80" placeholder="Name or message" autocomplete="off">
-<button type="submit">Order</button>
+</div>
+<button type="submit" aria-label="Order" title="Order">
+<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
+</button>
 <p id="order-error" class="err"></p>
 </form>
 <div id="owner" hidden>
-<label class="switch" id="freeze-label" title="Pause the queue">
-<input type="checkbox" id="freeze" aria-label="Pause the queue">
+<button type="button" id="freeze" class="switch" aria-pressed="false" aria-label="Pause the queue" title="Pause the queue">
 <svg class="icon-pause" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
 <svg class="icon-play" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 5v14l12-7z"/></svg>
-</label>
+</button>
 <button type="button" id="clear-queue" aria-label="Clear the queue" title="Clear the queue">
 <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h9M4 12h9M4 17h6M16 15l5 5M21 15l-5 5"/></svg>
 </button>
