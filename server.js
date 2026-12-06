@@ -136,6 +136,21 @@ function noticeHtml(heading, message) {
 </html>`;
 }
 
+const DOCK_ICON = {
+  left: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 4h6v16H4z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M13 5h7v14h-7z"/></svg>',
+  right: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M14 4h6v16h-6z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M4 5h7v14H4z"/></svg>',
+  bottom: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 14h16v6H4z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M4 4h16v7H4z"/></svg>',
+};
+
+function dockButton(id, place) {
+  const label = {
+    left: 'Queue on the left',
+    right: 'Queue on the right',
+    bottom: 'Queue under the video',
+  }[place];
+  return `<button type="button" id="${id}" class="icon-btn" data-place="${place}" data-tip="${label}" aria-label="${label}">${DOCK_ICON[place]}</button>`;
+}
+
 function roomHtml(slug) {
   const safe = esc(slug);
   return `<!doctype html>
@@ -153,9 +168,14 @@ function roomHtml(slug) {
 <aside>
 <div class="list-wrap">
 <div id="list"></div>
+<div class="dock-tools">
+${dockButton('dock-left', 'left')}
+${dockButton('dock-right', 'right')}
+${dockButton('dock-bottom', 'bottom')}
 <button type="button" id="hide" class="icon-btn" data-tip="Hide the queue" aria-label="Hide the queue" aria-expanded="true">
 <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/></svg>
 </button>
+</div>
 </div>
 <p id="paused" hidden>The queue is paused. New videos are not accepted.</p>
 <form id="order" method="post" action="/">
@@ -164,7 +184,7 @@ function roomHtml(slug) {
 <input name="note" maxlength="80" placeholder="Name or message" autocomplete="off">
 </div>
 <button type="submit" data-tip="Order" aria-label="Order">
-<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
+<svg class="order-plus" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
 </button>
 <p id="order-error" class="err"></p>
 </form>
@@ -183,10 +203,13 @@ function roomHtml(slug) {
 <div class="resizer" id="resizer" data-tip="Drag to resize"></div>
 </aside>
 <main>
-<button type="button" id="show" class="icon-btn" data-tip="Show the queue" aria-label="Show the queue" aria-expanded="false">
-<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg>
-</button>
+<div class="dock-tools stage-tools">
+${dockButton('open-left', 'left')}
+${dockButton('open-right', 'right')}
+${dockButton('open-bottom', 'bottom')}
+</div>
 <div id="stage"><p class="empty">Loading queue</p></div>
+<button type="button" id="skip" hidden data-tip="Skip to the next video" aria-label="Skip">Skip</button>
 </main>
 </div>
 <noscript>JavaScript is required.</noscript>
