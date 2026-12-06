@@ -168,6 +168,7 @@ function roomHtml(slug) {
 <aside>
 <div class="list-wrap">
 <div id="list"></div>
+<div class="film-bar" id="film-bar" hidden><div class="film-bar-thumb"></div></div>
 <div class="dock-tools">
 ${dockButton('dock-left', 'left')}
 ${dockButton('dock-right', 'right')}
@@ -177,6 +178,7 @@ ${dockButton('dock-bottom', 'bottom')}
 </button>
 </div>
 </div>
+<div class="side-controls">
 <p id="paused" hidden>The queue is paused. New videos are not accepted.</p>
 <form id="order" method="post" action="/">
 <div class="order-fields">
@@ -199,6 +201,7 @@ ${dockButton('dock-bottom', 'bottom')}
 <button type="button" id="delete-room" data-tip="Delete room" aria-label="Delete room">
 <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>
 </button>
+</div>
 </div>
 <div class="resizer" id="resizer" data-tip="Drag to resize"></div>
 </aside>

@@ -9,7 +9,7 @@
   --card: #241c17;
   --field: #140f0c;
   --side: 280px;
-  --side-h: 300px;
+  --side-h: 136px;
 }
 
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--accent) var(--bg); }
@@ -85,17 +85,29 @@ aside {
   transition: width .22s ease, height .22s ease, border-color .22s ease;
 }
 html[data-dock="right"] aside { border-right: 0; border-left: 1px solid var(--line); }
-html[data-dock="bottom"] aside { width: 100%; height: var(--side-h); border-right: 0; border-top: 1px solid var(--line); }
+.side-controls { display: contents; }
+html[data-dock="bottom"] aside {
+  flex-direction: column; align-items: stretch;
+  width: 100%; height: var(--side-h); min-height: 0;
+  border-right: 0; border-top: 1px solid var(--line);
+}
+html[data-dock="bottom"] .side-controls {
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: center;
+  width: 100%; flex: none; gap: 6px; padding: 4px 6px;
+  border-top: 1px solid var(--line);
+}
 body.resizing aside { transition: none; }
 html.noside aside { width: 0; border-right-width: 0; border-left-width: 0; pointer-events: none; }
-html.noside[data-dock="bottom"] aside { width: 100%; height: 0; border-top-width: 0; }
+html.noside[data-dock="bottom"] aside { width: 100%; height: 0; min-height: 0; border-top-width: 0; }
 .list-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .icon-btn { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: 12px; flex: none; }
 .dock-tools {
   position: absolute; z-index: 3; left: 50%; bottom: 8px; transform: translateX(-50%);
   display: flex; gap: 6px;
 }
-html[data-dock="bottom"] aside .dock-tools { left: auto; right: 8px; bottom: 18px; transform: none; }
+html[data-dock="bottom"] aside .dock-tools {
+  left: auto; right: 8px; top: 14px; bottom: auto; z-index: 5; transform: none;
+}
 .dock-tools .icon-btn {
   opacity: 0.5; background: rgba(28, 22, 18, 0.92); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
@@ -105,10 +117,12 @@ html[data-dock="left"] aside [data-place="left"],
 html[data-dock="right"] aside [data-place="right"],
 html[data-dock="bottom"] aside [data-place="bottom"] { display: none; }
 html[data-dock="right"] #hide svg { transform: rotate(180deg); }
-html[data-dock="bottom"] #hide svg { transform: rotate(90deg); }
+html[data-dock="bottom"] #hide svg { transform: rotate(-90deg); }
 .resizer { position: absolute; top: 0; right: 0; width: 8px; height: 100%; cursor: col-resize; z-index: 4; }
 html[data-dock="right"] .resizer { right: auto; left: 0; }
-html[data-dock="bottom"] .resizer { top: 0; right: 0; left: 0; width: 100%; height: 8px; cursor: row-resize; }
+html[data-dock="bottom"] .resizer {
+  top: 0; right: 0; left: 0; width: 100%; height: 12px; z-index: 6; cursor: row-resize;
+}
 .resizer:hover, .resizer.drag { background: var(--accent); }
 #list {
   flex: 1; min-height: 0; padding: 6px 6px 56px; display: flex; flex-direction: column; gap: 6px;
@@ -116,11 +130,39 @@ html[data-dock="bottom"] .resizer { top: 0; right: 0; left: 0; width: 100%; heig
 }
 html[data-dock="left"] #list { direction: rtl; }
 html[data-dock="left"] #list > * { direction: ltr; }
-html[data-dock="bottom"] .list-wrap { padding-right: 140px; }
-html[data-dock="bottom"] #list {
-  direction: ltr; flex-direction: row; align-items: flex-start;
-  overflow-x: scroll; overflow-y: hidden; padding: 8px 6px;
+html[data-dock="bottom"] .list-wrap {
+  flex: 1; align-self: stretch; width: 100%; min-width: 0; min-height: 0;
 }
+html[data-dock="bottom"] #paused { flex: 1 0 100%; border: 0; padding: 4px 6px; }
+html[data-dock="bottom"] #order,
+html[data-dock="bottom"] #owner { border: 0; padding: 0; }
+html[data-dock="bottom"] #order {
+  display: flex; flex: 1 1 auto; align-items: center; min-width: 0; gap: 6px;
+}
+html[data-dock="bottom"] .order-fields { flex-direction: row; flex: 1; min-width: 0; gap: 6px; }
+html[data-dock="bottom"] #order input { flex: 1; width: auto; min-width: 0; padding: 4px 8px; }
+html[data-dock="bottom"] #order button[type="submit"] { width: 36px; height: 32px; flex: none; }
+html[data-dock="bottom"] #order-error { flex: 1 0 100%; }
+html[data-dock="bottom"] #owner { flex: none; width: auto; gap: 6px; }
+html[data-dock="bottom"] #owner .switch,
+html[data-dock="bottom"] #owner #clear-queue,
+html[data-dock="bottom"] #owner #delete-room { flex: none; width: 36px; height: 32px; }
+html[data-dock="bottom"] #list {
+  direction: ltr; flex-direction: row; align-items: center; min-width: 0; min-height: 0;
+  overflow-x: auto; overflow-y: hidden; padding: 12px 6px 2px;
+  scrollbar-width: none;
+}
+html[data-dock="bottom"] #list::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.film-bar { display: none; }
+html[data-dock="bottom"] .film-bar {
+  display: block; position: relative; flex: none; height: 8px; margin: 0 8px 4px;
+  border-radius: 999px; background: #3a2e24; cursor: pointer;
+}
+.film-bar-thumb {
+  position: absolute; top: 0; left: 0; height: 100%; border-radius: 999px;
+  background: var(--accent); cursor: grab;
+}
+.film-bar-thumb.drag { cursor: grabbing; }
 html[data-dock="bottom"] .item,
 html[data-dock="bottom"] .slot { width: 280px; flex: none; }
 #paused, #order, #owner { border-top: 1px solid var(--line); padding: 10px; }
@@ -246,14 +288,14 @@ body.queue-paused #freeze {
 html.noside .stage-tools { opacity: 0.55; visibility: visible; pointer-events: auto; }
 html.noside .stage-tools:hover { opacity: 1; }
 html.noside[data-dock="right"] .stage-tools { left: auto; right: 10px; }
-html.noside[data-dock="bottom"] .stage-tools { top: auto; bottom: 10px; }
+html.noside[data-dock="bottom"] .stage-tools { top: auto; bottom: 10px; left: auto; right: 10px; }
 #skip {
   position: fixed; z-index: 6; right: 16px; bottom: 16px;
-  padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(243, 230, 212, 0.28);
-  background: rgba(28, 22, 18, 0.55); color: #fff; opacity: 0.55; cursor: grab;
+  padding: 7px 14px; border-radius: 999px; border: 2px solid var(--accent);
+  background: rgba(28, 22, 18, 0.55); color: #fff; cursor: grab;
   touch-action: none; user-select: none;
 }
-#skip:hover, #skip.drag { opacity: 0.92; background: rgba(28, 22, 18, 0.78); }
+#skip:hover, #skip.drag { background: rgba(28, 22, 18, 0.82); }
 #skip.drag { cursor: grabbing; }
 #tip {
   position: fixed; z-index: 20; max-width: min(280px, calc(100vw - 16px));

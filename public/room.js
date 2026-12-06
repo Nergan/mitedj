@@ -33,6 +33,8 @@
   var hideBtn = document.getElementById('hide');
   var skipBtn = document.getElementById('skip');
   var resizer = document.getElementById('resizer');
+  var filmBar = document.getElementById('film-bar');
+  var filmThumb = filmBar.querySelector('.film-bar-thumb');
   var items = [];
   var rendered = '';
   var currentId = '';
@@ -94,6 +96,30 @@
     storageSet('mitedj:dock:' + slug, place);
     if (document.documentElement.classList.contains('noside')) setSidebar(false);
     else placeSkipDefault();
+    requestAnimationFrame(syncFilmBar);
+  }
+
+  function syncFilmBar() {
+    if (dock() !== 'bottom') {
+      filmBar.hidden = true;
+      return;
+    }
+    var max = list.scrollWidth - list.clientWidth;
+    if (max <= 1) {
+      filmBar.hidden = true;
+      return;
+    }
+    filmBar.hidden = false;
+    var track = filmBar.clientWidth;
+    if (track < 2) {
+      filmBar.hidden = true;
+      return;
+    }
+    var thumb = Math.max(28, Math.round(track * list.clientWidth / list.scrollWidth));
+    if (thumb > track) thumb = track;
+    var room = Math.max(1, track - thumb);
+    filmThumb.style.width = thumb + 'px';
+    filmThumb.style.left = Math.round((list.scrollLeft / max) * room) + 'px';
   }
 
   if (!document.documentElement.dataset.dock) document.documentElement.dataset.dock = 'left';
@@ -116,11 +142,11 @@
     var rect = resizer.parentElement.getBoundingClientRect();
     resizer.classList.add('drag');
     document.body.classList.add('resizing');
-    resizer.setPointerCapture(event.pointerId);
+    try { resizer.setPointerCapture(event.pointerId); } catch (err) {}
     function size(ev) {
       if (mode === 'bottom') {
-        var maxH = Math.min(520, window.innerHeight - 160);
-        return Math.round(Math.min(Math.max(rect.bottom - ev.clientY, 200), maxH));
+        var maxH = Math.min(480, window.innerHeight - 120);
+        return Math.round(Math.min(Math.max(rect.bottom - ev.clientY, 136), maxH));
       }
       var edge = mode === 'right' ? rect.right - ev.clientX : ev.clientX - rect.left;
       var maxW = Math.min(560, window.innerWidth - 160);
@@ -134,14 +160,16 @@
     function up(ev) {
       resizer.classList.remove('drag');
       document.body.classList.remove('resizing');
-      resizer.removeEventListener('pointermove', move);
-      storageSet(mode === 'bottom' ? 'mitedj:sideheight' : 'mitedj:sidewidth', String(size(ev)));
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+      storageSet(mode === 'bottom' ? 'mitedj:sideh' : 'mitedj:sidewidth', String(size(ev)));
       placeSkipDefault();
     }
     move(event);
-    resizer.addEventListener('pointermove', move);
-    resizer.addEventListener('pointerup', up, { once: true });
-    resizer.addEventListener('pointercancel', up, { once: true });
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
   });
 
   var tip = document.createElement('div');
@@ -253,6 +281,41 @@
     event.preventDefault();
     if (dragPoint) placeFromPoint(dragPoint.x, dragPoint.y);
   }, { passive: false });
+
+  list.addEventListener('scroll', syncFilmBar);
+  window.addEventListener('resize', syncFilmBar);
+  if (window.ResizeObserver) new ResizeObserver(syncFilmBar).observe(list);
+  filmThumb.addEventListener('pointerdown', function (event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    var startX = event.clientX;
+    var startLeft = list.scrollLeft;
+    var max = list.scrollWidth - list.clientWidth;
+    var room = Math.max(1, filmBar.clientWidth - filmThumb.getBoundingClientRect().width);
+    filmThumb.classList.add('drag');
+    function move(ev) {
+      list.scrollLeft = startLeft + ((ev.clientX - startX) / room) * max;
+    }
+    function up() {
+      filmThumb.classList.remove('drag');
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+    }
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+  });
+  filmBar.addEventListener('pointerdown', function (event) {
+    if (event.button !== 0 || event.target === filmThumb) return;
+    var rect = filmBar.getBoundingClientRect();
+    var max = list.scrollWidth - list.clientWidth;
+    var thumb = filmThumb.getBoundingClientRect().width;
+    var room = Math.max(1, rect.width - thumb);
+    var left = Math.max(0, Math.min(room, event.clientX - rect.left - thumb / 2));
+    list.scrollLeft = (left / room) * max;
+  });
 
   function tipText(target) {
     if (skipBtn.classList.contains('drag')) return '';
@@ -647,6 +710,7 @@
     var h = skipBtn.offsetHeight || 34;
     var x = Math.round(rect.right - w - 16);
     var y = Math.round(rect.bottom - h - 16);
+    if (dock() === 'bottom' && document.documentElement.classList.contains('noside')) x -= 134;
     x = Math.max(8, Math.min(window.innerWidth - w - 8, x));
     y = Math.max(8, Math.min(window.innerHeight - h - 8, y));
     skipBtn.style.left = x + 'px';
@@ -923,6 +987,7 @@
     var key = JSON.stringify(items) + (owner ? ':owner' : ':view');
     if (key === rendered) {
       markCurrent();
+      syncFilmBar();
       return;
     }
     var ids = [];
@@ -937,6 +1002,7 @@
         if (row) fill(row, item);
       });
       markCurrent();
+      syncFilmBar();
       return;
     }
     var before = positions();
@@ -973,6 +1039,7 @@
     list.scrollLeft = scrollLeft;
     playFlip(before);
     markCurrent();
+    syncFilmBar();
   }
 
   function videoAfterLastWatched() {
@@ -1114,6 +1181,13 @@
     skipBtn.style.left = x + 'px';
     skipBtn.style.top = y + 'px';
   });
+  var skipWasDrag = false;
+  skipBtn.addEventListener('click', function (event) {
+    if (!skipWasDrag) return;
+    skipWasDrag = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
   skipBtn.addEventListener('pointerdown', function (event) {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -1122,15 +1196,14 @@
     var origin = skipBtn.getBoundingClientRect();
     var dx = event.clientX - origin.left;
     var dy = event.clientY - origin.top;
+    var prevLeft = skipBtn.style.left;
+    var prevTop = skipBtn.style.top;
+    var prevRight = skipBtn.style.right;
+    var prevBottom = skipBtn.style.bottom;
     var moved = false;
     var done = false;
     try { skipBtn.setPointerCapture(event.pointerId); } catch (err) {}
-    function move(ev) {
-      if (ev.pointerId !== event.pointerId) return;
-      if (!moved && Math.abs(ev.clientX - startX) < 4 && Math.abs(ev.clientY - startY) < 4) return;
-      moved = true;
-      skipBtn.classList.add('drag');
-      tip.hidden = true;
+    function place(ev) {
       var w = skipBtn.offsetWidth;
       var h = skipBtn.offsetHeight;
       var x = Math.max(8, Math.min(window.innerWidth - w - 8, ev.clientX - dx));
@@ -1140,21 +1213,44 @@
       skipBtn.style.right = 'auto';
       skipBtn.style.bottom = 'auto';
     }
-    function up(ev) {
+    function movedPast(ev) {
+      return Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 4;
+    }
+    function move(ev) {
+      if (ev.pointerId !== event.pointerId) return;
+      if (!movedPast(ev)) return;
+      moved = true;
+      skipBtn.classList.add('drag');
+      tip.hidden = true;
+      place(ev);
+    }
+    function finish(ev, cancelled) {
       if (done || ev.pointerId !== event.pointerId) return;
       done = true;
       skipBtn.removeEventListener('pointermove', move);
       document.removeEventListener('pointermove', move);
-      document.removeEventListener('pointerup', up);
-      document.removeEventListener('pointercancel', up);
+      document.removeEventListener('pointerup', finishUp);
+      document.removeEventListener('pointercancel', finishCancel);
       skipBtn.classList.remove('drag');
-      if (moved) storageSet('mitedj:skip', parseFloat(skipBtn.style.left) + ',' + parseFloat(skipBtn.style.top));
-      else skipCurrent();
+      if (!cancelled && movedPast(ev)) moved = true;
+      if (moved) {
+        if (!cancelled) place(ev);
+        skipWasDrag = true;
+        storageSet('mitedj:skip', parseFloat(skipBtn.style.left) + ',' + parseFloat(skipBtn.style.top));
+        return;
+      }
+      skipBtn.style.left = prevLeft;
+      skipBtn.style.top = prevTop;
+      skipBtn.style.right = prevRight;
+      skipBtn.style.bottom = prevBottom;
+      if (!cancelled) skipCurrent();
     }
+    function finishUp(ev) { finish(ev, false); }
+    function finishCancel(ev) { finish(ev, true); }
     skipBtn.addEventListener('pointermove', move);
     document.addEventListener('pointermove', move);
-    document.addEventListener('pointerup', up);
-    document.addEventListener('pointercancel', up);
+    document.addEventListener('pointerup', finishUp);
+    document.addEventListener('pointercancel', finishCancel);
   });
 
   function removeItem(id, event) {

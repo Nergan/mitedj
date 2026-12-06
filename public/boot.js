@@ -10,8 +10,8 @@
     if (width >= 200 && width <= 560) {
       document.documentElement.style.setProperty('--side', width + 'px');
     }
-    var height = Number(localStorage.getItem('mitedj:sideheight'));
-    if (height >= 200 && height <= 520) {
+    var height = Number(localStorage.getItem('mitedj:sideh'));
+    if (height >= 136 && height <= 480) {
       document.documentElement.style.setProperty('--side-h', height + 'px');
     }
   } catch (err) {}
