@@ -291,7 +291,7 @@ html.noside[data-dock="right"] .stage-tools { left: auto; right: 10px; }
 html.noside[data-dock="bottom"] .stage-tools { top: auto; bottom: 10px; left: auto; right: 10px; }
 #skip {
   position: fixed; z-index: 6; right: 16px; bottom: 16px;
-  padding: 7px 14px; border-radius: 999px; border: 2px solid var(--accent);
+  padding: 7px 14px; border-radius: 999px; border: 1px solid var(--accent);
   background: rgba(28, 22, 18, 0.55); color: #fff; cursor: grab;
   touch-action: none; user-select: none;
 }
