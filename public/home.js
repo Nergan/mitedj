@@ -1,4 +1,8 @@
 (function () {
+  function appPath(path) {
+    return window.mitedjPath ? window.mitedjPath(path) : path;
+  }
+
   var messages = {
     taken: 'That name is taken.',
     invalid: 'Use 1–63 characters: lowercase letters, numbers, and hyphens.',
@@ -86,7 +90,7 @@
   }
 
   function openRoom() {
-    if (slug) location.replace('/' + encodeURIComponent(slug));
+    if (slug) location.replace(appPath('/' + encodeURIComponent(slug)));
   }
 
   createForm.addEventListener('submit', function (event) {
@@ -97,7 +101,7 @@
     var copying = copyText(password);
     var button = createForm.querySelector('button[type="submit"]');
     button.disabled = true;
-    fetch('/api/rooms', {
+    fetch(appPath('/api/rooms'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
@@ -149,7 +153,7 @@
     say('enter-error', '');
     var button = enterForm.querySelector('button[type="submit"]');
     button.disabled = true;
-    fetch('/api/enter', {
+    fetch(appPath('/api/enter'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
@@ -166,7 +170,7 @@
         say('enter-error', result.data.error || 'down');
         return;
       }
-      location.assign('/' + encodeURIComponent(result.data.slug));
+      location.assign(appPath('/' + encodeURIComponent(result.data.slug)));
     }).catch(function () {
       say('enter-error', 'down');
     }).then(function () {

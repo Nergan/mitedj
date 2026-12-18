@@ -355,7 +355,7 @@
   list.addEventListener('scroll', function () { tip.hidden = true; });
 
   function post(path, body) {
-    return fetch(path, {
+    return fetch(window.mitedjPath ? window.mitedjPath(path) : path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
@@ -1284,7 +1284,8 @@
   }
 
   function poll() {
-    return fetch('/' + encodeURIComponent(slug) + '/state.json', { cache: 'no-store', credentials: 'same-origin' }).then(function (response) {
+    var statePath = '/' + encodeURIComponent(slug) + '/state.json';
+    return fetch(window.mitedjPath ? window.mitedjPath(statePath) : statePath, { cache: 'no-store', credentials: 'same-origin' }).then(function (response) {
       if (response.status === 404) {
         stopped = true;
         location.replace(location.pathname);
@@ -1397,7 +1398,7 @@
   deleteBtn.addEventListener('click', function () {
     if (!window.confirm('Delete this room and its queue? This cannot be undone.')) return;
     post('/api/rooms/' + encodeURIComponent(slug) + '/delete', {}).then(function (result) {
-      if (result.ok) location.replace('/');
+      if (result.ok) location.replace(window.mitedjPath ? window.mitedjPath('/') : '/');
       else errorEl.textContent = orderMessages[result.data.error] || 'Could not delete the room.';
     }).catch(function () {
       errorEl.textContent = orderMessages.down;

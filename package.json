@@ -7,9 +7,13 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "mongodb": "^6.16.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.172.1"
   }
 }

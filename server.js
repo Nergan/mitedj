@@ -1,7 +1,4 @@
 const crypto = require('crypto');
-const fs = require('fs');
-const http = require('http');
-const path = require('path');
 
 const { createLimiter } = require('./lib/limit');
 const { videoMeta, videoLength } = require('./lib/oembed');
@@ -16,7 +13,6 @@ const HOUR = 60 * 60 * 1000;
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'X-Frame-Options': 'DENY',
   'Content-Security-Policy': [
     "default-src 'self'",
     "img-src 'self' https://i.ytimg.com",
@@ -26,21 +22,39 @@ const SECURITY = {
     "connect-src 'self'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    "frame-ancestors 'self' https://nargan-projects.hf.space https://huggingface.co https://nargan.onrender.com https://nargan.vercel.app https://nergan.github.io https://naragan.gitlab.io https://nargan.pages.dev https://mitedj.pages.dev https://nargan.tngl.sh",
   ].join('; '),
 };
 
-function loadFile(name, type) {
-  return { type, body: fs.readFileSync(path.join(__dirname, 'public', name)) };
+let files = null;
+
+function staticFiles() {
+  if (files) return files;
+  const fs = require('fs');
+  const path = require('path');
+  const loadFile = (name, type) => ({ type, body: fs.readFileSync(path.join(__dirname, 'public', name)) });
+  files = {
+    '/app.css': loadFile('app.css', 'text/css; charset=utf-8'),
+    '/path.js': loadFile('path.js', 'text/javascript; charset=utf-8'),
+    '/home.js': loadFile('home.js', 'text/javascript; charset=utf-8'),
+    '/room.js': loadFile('room.js', 'text/javascript; charset=utf-8'),
+    '/boot.js': loadFile('boot.js', 'text/javascript; charset=utf-8'),
+    '/favicon.png': loadFile('favicon.png', 'image/png'),
+  };
+  return files;
 }
 
-const files = {
-  '/app.css': loadFile('app.css', 'text/css; charset=utf-8'),
-  '/home.js': loadFile('home.js', 'text/javascript; charset=utf-8'),
-  '/room.js': loadFile('room.js', 'text/javascript; charset=utf-8'),
-  '/boot.js': loadFile('boot.js', 'text/javascript; charset=utf-8'),
-  '/favicon.png': loadFile('favicon.png', 'image/png'),
-};
+function lookupFile(pathname) {
+  try {
+    return staticFiles()[pathname] || null;
+  } catch {
+    return null;
+  }
+}
+
+function publicPrefix(header) {
+  return String(header || '').trim() === '/mitedj' ? '/mitedj' : '';
+}
 
 function esc(value) {
   return String(value).replace(/[&<>"']/g, (ch) => ({
@@ -54,23 +68,25 @@ function esc(value) {
 
 const EYE = '<svg class="eye" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path class="eye-slash" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 5l16 14"/></svg>';
 
-function homeHtml() {
+function homeHtml(prefix) {
   const suggested = crypto.randomUUID();
+  const base = `${prefix || ''}/`;
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="${base}">
 <title>MiteDJ</title>
-<link rel="icon" href="/favicon.png" type="image/png">
-<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="stylesheet" href="app.css">
 </head>
 <body class="home-page">
 <main class="home">
 <h1>MiteDJ</h1>
 <p class="lead">Viewers order YouTube videos. The room owner plays the queue.</p>
 <div class="pair" id="pair">
-<form id="create" class="card" method="post" action="/">
+<form id="create" class="card" method="post" action="${base}">
 <h2>Create a room</h2>
 <label for="create-slug">Room name</label>
 <input id="create-slug" name="username" autocomplete="username" maxlength="63" spellcheck="false" placeholder="${suggested}">
@@ -83,7 +99,7 @@ function homeHtml() {
 <button type="submit">Create</button>
 <p id="create-error" class="err"></p>
 </form>
-<form id="enter" class="card" method="post" action="/">
+<form id="enter" class="card" method="post" action="${base}">
 <h2>Enter a room</h2>
 <label for="enter-slug">Room name</label>
 <input id="enter-slug" name="username" autocomplete="username" maxlength="63" spellcheck="false" required>
@@ -108,20 +124,23 @@ function homeHtml() {
 </div>
 </main>
 <noscript>JavaScript is required.</noscript>
-<script src="/home.js"></script>
+<script src="path.js"></script>
+<script src="home.js"></script>
 </body>
 </html>`;
 }
 
-function noticeHtml(heading, message) {
+function noticeHtml(heading, message, prefix) {
+  const base = `${prefix || ''}/`;
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="${base}">
 <title>MiteDJ</title>
-<link rel="icon" href="/favicon.png" type="image/png">
-<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="stylesheet" href="app.css">
 </head>
 <body class="home-page">
 <main class="home">
@@ -129,7 +148,7 @@ function noticeHtml(heading, message) {
 <section class="card">
 <h2>${esc(heading)}</h2>
 <p>${esc(message)}</p>
-<a class="button" href="/">Go to the home page</a>
+<a class="button" href="${base}">Go to the home page</a>
 </section>
 </main>
 </body>
@@ -151,17 +170,20 @@ function dockButton(id, place) {
   return `<button type="button" id="${id}" class="icon-btn" data-place="${place}" data-tip="${label}" aria-label="${label}">${DOCK_ICON[place]}</button>`;
 }
 
-function roomHtml(slug) {
+function roomHtml(slug, prefix) {
   const safe = esc(slug);
+  const base = `${prefix || ''}/`;
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="${base}">
 <title>MiteDJ</title>
-<link rel="icon" href="/favicon.png" type="image/png">
-<link rel="stylesheet" href="/app.css">
-<script src="/boot.js"></script>
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="stylesheet" href="app.css">
+<script src="path.js"></script>
+<script src="boot.js"></script>
 </head>
 <body class="room-page" data-slug="${safe}">
 <div class="room">
@@ -180,7 +202,7 @@ ${dockButton('dock-bottom', 'bottom')}
 </div>
 <div class="side-controls">
 <p id="paused" hidden>The queue is paused. New videos are not accepted.</p>
-<form id="order" method="post" action="/">
+<form id="order" method="post" action="${base}">
 <div class="order-fields">
 <input name="url" placeholder="YouTube link" spellcheck="false" autocomplete="off" required>
 <input name="note" maxlength="80" placeholder="Name or message" autocomplete="off">
@@ -216,7 +238,7 @@ ${dockButton('open-bottom', 'bottom')}
 </main>
 </div>
 <noscript>JavaScript is required.</noscript>
-<script src="/room.js"></script>
+<script src="room.js"></script>
 </body>
 </html>`;
 }
@@ -368,7 +390,7 @@ function cookieHeader(state, req, slugs) {
     `mitedj=${issue(state.secret, slugs)}`,
     'HttpOnly',
     'SameSite=Lax',
-    'Path=/',
+    `Path=${publicPrefix(req.headers['x-mitedj-prefix']) || '/'}`,
     'Max-Age=15552000',
   ];
   if (proto === 'https') parts.push('Secure');
@@ -548,17 +570,18 @@ async function ensureSeconds(db, room) {
 
 async function roomPage(state, req, res, raw) {
   const name = normalizeSlug(raw);
-  if (name.error) return html(res, 404, noticeHtml('No such room', 'That room does not exist. It may have been deleted, or the name was typed wrong.'));
+  const prefix = publicPrefix(req.headers['x-mitedj-prefix']);
+  if (name.error) return html(res, 404, noticeHtml('No such room', 'That room does not exist. It may have been deleted, or the name was typed wrong.', prefix));
   if (raw !== name.slug) {
-    res.writeHead(302, { ...SECURITY, Location: `/${name.slug}`, 'Cache-Control': 'no-store' });
+    res.writeHead(302, { ...SECURITY, Location: `${prefix}/${name.slug}`, 'Cache-Control': 'no-store' });
     res.end();
     return;
   }
-  if (!state.db) return html(res, 503, noticeHtml('MiteDJ is down', 'The room store is down. Try again in a moment.'));
+  if (!state.db) return html(res, 503, noticeHtml('MiteDJ is down', 'The room store is down. Try again in a moment.', prefix));
   const room = await state.db.getRoom(name.slug);
-  if (!room) return html(res, 404, noticeHtml('No such room', 'That room does not exist. It may have been deleted, or the name was typed wrong.'));
+  if (!room) return html(res, 404, noticeHtml('No such room', 'That room does not exist. It may have been deleted, or the name was typed wrong.', prefix));
   if (sessionSlugs(state, req).includes(name.slug)) await state.db.touch(name.slug, room.ownerSeenAt);
-  return html(res, 200, roomHtml(name.slug));
+  return html(res, 200, roomHtml(name.slug, prefix));
 }
 
 async function handle(state, req, res) {
@@ -566,9 +589,12 @@ async function handle(state, req, res) {
   if (!pathname) return text(res, 400, 'Bad path');
   if (req.method === 'GET' && pathname === '/healthz') return text(res, 200, 'ok');
   if (req.method === 'GET' && pathname === '/robots.txt') return text(res, 200, 'User-agent: *\nAllow: /\n');
-  if (req.method === 'GET' && pathname === '/favicon.ico') return file(res, files['/favicon.png']);
-  if (req.method === 'GET' && files[pathname]) return file(res, files[pathname]);
-  if (req.method === 'GET' && pathname === '/') return html(res, 200, homeHtml());
+  if (req.method === 'GET' && pathname === '/favicon.ico') {
+    const icon = lookupFile('/favicon.png');
+    if (icon) return file(res, icon);
+  }
+  if (req.method === 'GET' && lookupFile(pathname)) return file(res, lookupFile(pathname));
+  if (req.method === 'GET' && pathname === '/') return html(res, 200, homeHtml(publicPrefix(req.headers['x-mitedj-prefix'])));
 
   const orders = pathname.match(/^\/api\/rooms\/([^/]+)\/orders$/);
   if (orders && (req.method === 'POST' || req.method === 'OPTIONS')) {
@@ -624,6 +650,7 @@ async function connectLoop(state, uri) {
 }
 
 function start() {
+  const http = require('http');
   const uri = (process.env.MONGO_URI || '').trim();
   const secret = (process.env.SESSION_SECRET || '').trim();
   if (!uri || secret.length < 16) {
@@ -647,4 +674,116 @@ function start() {
   connectLoop(state, uri);
 }
 
-if (require.main === module) start();
+let workerState = null;
+let workerConnect = null;
+
+async function workerReady(env) {
+  const uri = String((env && env.MONGO_URI) || '').trim();
+  const secret = String((env && env.SESSION_SECRET) || '').trim();
+  if (!workerState) workerState = { db: null, secret: '', allow: createLimiter() };
+  if (secret.length >= 16) workerState.secret = secret;
+  if (!uri || workerState.secret.length < 16) return workerState;
+  if (workerState.db) return workerState;
+  if (!workerConnect) {
+    workerConnect = connect(uri, { maxPoolSize: 1 }).then((db) => {
+      workerState.db = db;
+      workerConnect = null;
+      return db;
+    }).catch((err) => {
+      workerConnect = null;
+      console.error('database unavailable', err && err.name ? err.name : 'Error');
+      throw err;
+    });
+  }
+  try {
+    await workerConnect;
+  } catch {
+    workerState.db = null;
+  }
+  return workerState;
+}
+
+function headerMap(request) {
+  const headers = {};
+  request.headers.forEach((value, key) => {
+    headers[key.toLowerCase()] = value;
+  });
+  return headers;
+}
+
+function mockRequest(request, body, headers) {
+  const url = new URL(request.url);
+  const listeners = { data: [], end: [], error: [] };
+  let queued = false;
+  return {
+    method: request.method,
+    url: url.pathname + url.search,
+    headers,
+    socket: { remoteAddress: headers['cf-connecting-ip'] || '' },
+    destroy() {},
+    on(event, callback) {
+      if (!listeners[event]) return;
+      listeners[event].push(callback);
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        if (body.length) listeners.data.forEach((fn) => fn(body));
+        listeners.end.forEach((fn) => fn());
+      });
+    },
+  };
+}
+
+function responseHeaders(headers) {
+  const out = new Headers();
+  if (!headers) return out;
+  for (const [key, value] of Object.entries(headers)) {
+    if (value == null) continue;
+    out.set(key, String(value));
+  }
+  return out;
+}
+
+async function handleFetch(request, env) {
+  const state = await workerReady(env || {});
+  const method = request.method;
+  const body = method === 'GET' || method === 'HEAD' ? Buffer.alloc(0) : Buffer.from(await request.arrayBuffer());
+  const req = mockRequest(request, body, headerMap(request));
+  return new Promise((resolve) => {
+    let status = 200;
+    let headers = {};
+    const chunks = [];
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      const payload = Buffer.concat(chunks);
+      resolve(new Response(method === 'HEAD' ? null : payload, { status, headers: responseHeaders(headers) }));
+    };
+    const res = {
+      headersSent: false,
+      writableEnded: false,
+      writeHead(code, extra) {
+        status = code;
+        headers = extra || {};
+        this.headersSent = true;
+      },
+      end(data) {
+        this.writableEnded = true;
+        if (data) chunks.push(Buffer.isBuffer(data) ? data : Buffer.from(data));
+        finish();
+      },
+    };
+    Promise.resolve(handle(state, req, res)).catch((err) => {
+      if (!res.writableEnded) json(res, err.status || 500, { error: err.error || 'down' });
+      else finish();
+    });
+  });
+}
+
+if (require.main === module) {
+  if (process.env.RENDER === 'true') require('./notice').listen();
+  else start();
+}
+
+module.exports = { handleFetch, publicPrefix };

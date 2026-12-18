@@ -4,6 +4,8 @@ A shared YouTube queue for a stream. Viewers open `/room-name` and order videos.
 
 The page is plain HTML and CSS, in English, on a warm dark background. Hide the list when the capture should be only the video.
 
+The queue runs as a Cloudflare Worker. The main site publishes it at `/mitedj`, and `https://mitedj.pages.dev` embeds that page. `https://mitedj.onrender.com` only says that MiteDJ has moved. The MongoDB database `mitedj` and the `rooms` collection stay in place.
+
 ## Rooms
 
 The home page creates a room or enters one. The room name is a UUID unless you replace it. The link is `/that-name`.

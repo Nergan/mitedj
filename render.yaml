@@ -1,4 +1,5 @@
-# Live service: Render project mitedj, web service mitedj.
+# The Render service only shows the move notice. The queue runs on the
+# Cloudflare Worker and on the main site at /mitedj.
 # This repository has no Render GitHub webhook. Auto-deploy is off.
 # .github/workflows/sync-to-render.yml deploys main once.
 services:
@@ -10,7 +11,7 @@ services:
     branch: main
     autoDeploy: false
     buildCommand: npm ci --omit=dev
-    startCommand: node server.js
+    startCommand: node notice.js
     healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
