@@ -34,6 +34,10 @@ function listen() {
     res.end(PAGE);
   });
   const port = Number(process.env.PORT) || 10000;
+  // Render's edge reuses a connection for longer than Node keeps it. The next
+  // request on that connection is a 502, and a room link is the one people reload.
+  server.keepAliveTimeout = 120000;
+  server.headersTimeout = 125000;
   server.listen(port, '0.0.0.0', () => console.log(`listening ${port}`));
 }
 
