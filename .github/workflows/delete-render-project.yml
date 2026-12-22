@@ -1,0 +1,27 @@
+name: Delete Render project
+
+on:
+  schedule:
+    # 07:17 in UTC+7. The script deletes only on or after 2027-01-01.
+    - cron: '17 0 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: render-delete-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  delete:
+    if: ${{ github.server_url == 'https://github.com' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Delete the mitedj project on or after 2027-01-01
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: python3 scripts/delete_render_project.py
